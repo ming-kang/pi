@@ -91,12 +91,18 @@ describe("question dialog", () => {
 		expect(dialog.view()).not.toContain("Ctrl+S save notes");
 	});
 
-	it("selects an option by digit and submits a single single-select question", () => {
+	it("selects an option by digit (including Kitty CSI-u digits) and submits a single single-select question", () => {
 		const { component, results } = createDialog([question()]);
 		component.handleInput("2");
 		expect(results).toHaveLength(1);
 		expect(results[0].outcome).toBe("answered");
 		expect(results[0].answers[0].answer).toBe("Beta");
+
+		const csiu = createDialog([question()]);
+		csiu.component.handleInput("\x1b[50u");
+		expect(csiu.results).toHaveLength(1);
+		expect(csiu.results[0].outcome).toBe("answered");
+		expect(csiu.results[0].answers[0].answer).toBe("Beta");
 	});
 
 	it("toggles multi-select options by digit", () => {

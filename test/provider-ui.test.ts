@@ -503,6 +503,24 @@ describe("provider editor interactions", () => {
 		screen.dispose();
 	});
 
+	test("tweaking starts with cursor at the end and modifyOtherKeys starts overwrite", async () => {
+		const { screen } = editor();
+		screen.handleInput("\x1b[C"); // Authentication -> baseUrl: https://old.example/v1
+		screen.handleInput("\r"); // tweak existing value
+		screen.handleInput("/extra"); // appends at end, not start
+		screen.handleInput("\r");
+		await store.flush();
+		expect(store.getProvider("cpa")?.baseUrl).toBe("https://old.example/v1/extra");
+
+		// xterm modifyOtherKeys shifted 'A' (\x1b[27;2;65~) starts overwrite on the value row
+		screen.handleInput("\x1b[27;2;65~");
+		screen.handleInput("https://a.example/v1".slice(1));
+		expect(render(screen)).toContain("baseUrl: Attps://a.example/v1");
+		screen.handleInput("\x1b"); // cancel leaves committed value intact
+		expect(store.getProvider("cpa")?.baseUrl).toBe("https://old.example/v1/extra");
+		screen.dispose();
+	});
+
 	test("cannot unset the API while a custom model inherits it", async () => {
 		const { screen } = editor();
 		screen.handleInput("\x1b[C"); // Authentication

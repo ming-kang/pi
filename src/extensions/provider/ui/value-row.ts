@@ -8,7 +8,7 @@
  */
 
 import {
-	decodeKittyPrintable,
+	decodePrintableKey,
 	Input,
 	sliceByColumn,
 	type TUI,
@@ -36,7 +36,6 @@ export function frameBodyRows(tui: TUI): number {
 }
 
 const PASTE_START = "\x1b[200~";
-const PASTE_END = "\x1b[201~";
 
 /** Wraps pi-tui Input with the two /provider entry modes. */
 export class ValueEditor {
@@ -73,10 +72,6 @@ export class ValueEditor {
 
 	/** Start with the current value and the cursor at the end. */
 	beginTweak(current: string): void {
-		// Native paste insertion positions the cursor without synthesizing a user-bound key.
-		this.input.setValue("");
-		this.input.handleInput(PASTE_START + current + PASTE_END);
-		// Preserve existing values verbatim even when they contain paste-normalized whitespace.
 		this.input.setValue(current);
 	}
 
@@ -263,7 +258,7 @@ export function windowLines(
 /** True for printable text input (single chars or pasted text), false for key events and control sequences. */
 export function isPrintableInput(data: string): boolean {
 	if (!data) return false;
-	if (data.startsWith(PASTE_START) || decodeKittyPrintable(data) !== undefined) return true;
+	if (data.startsWith(PASTE_START) || decodePrintableKey(data) !== undefined) return true;
 	if (data.includes("\x1b") || data.includes("\r") || data.includes("\n")) return false;
 	for (const char of data) {
 		const code = char.codePointAt(0)!;

@@ -1,5 +1,5 @@
 import "./keybindings.ts";
-import { Editor, type EditorTheme, type TUI } from "@earendil-works/pi-tui";
+import { decodePrintableKey, Editor, type EditorTheme, type TUI } from "@earendil-works/pi-tui";
 import type { Keybinding, KeybindingsManager } from "../../core/keybindings.ts";
 import { keyLabel } from "../../modes/interactive/components/keybinding-hints.ts";
 import type { Theme } from "../../modes/interactive/theme/theme.ts";
@@ -220,6 +220,7 @@ export function createQuestionDialog(questions: readonly Question[], signal?: Ab
 			const target = state();
 			const choices = options();
 			const multi = target.draft.kind === "multi";
+			const printable = decodePrintableKey(data) ?? data;
 			if (keyMatches(data, "tui.editor.cursorLeft")) {
 				if (current > 0) goTo(current - 1);
 			} else if (keyMatches(data, "tui.editor.cursorRight")) {
@@ -246,8 +247,8 @@ export function createQuestionDialog(questions: readonly Question[], signal?: Ab
 				} else setMode({ kind: "chat" });
 			} else if (keyMatches(data, "tui.input.tab")) {
 				if (!chat) editNotes(choices[target.focus]);
-			} else if (data.length === 1 && data >= "1" && data <= "9") {
-				const index = data.charCodeAt(0) - 49;
+			} else if (printable.length === 1 && printable >= "1" && printable <= "9") {
+				const index = printable.charCodeAt(0) - 49;
 				const option = choices[index];
 				if (!option) return;
 				target.focus = index;
