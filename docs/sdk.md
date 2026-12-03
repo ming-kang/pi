@@ -234,7 +234,7 @@ await session.prompt("After you're done, also check X", { streamingBehavior: "fo
 **Behavior:**
 - **Extension commands** (e.g., `/mycommand`): Execute immediately, even during streaming. They manage their own LLM interaction via `pi.sendMessage()`.
 - **File-based prompt templates** (from `.md` files): Expanded to their content before sending or queueing.
-- **During streaming without `streamingBehavior`**: Throws an error. Use `steer()` or `followUp()` directly, or specify the option.
+- **During streaming without `streamingBehavior`**: Throws an error. Use `steer()` or `followUp()` directly, or specify the option. This also applies to prompts sent while the session is idle if another prompt starts a run while this one runs its `input` handlers or auth checks (for example two `prompt()` calls in the same tick): the second prompt is queued into that run or rejected the same way.
 
 For explicit queueing during streaming:
 

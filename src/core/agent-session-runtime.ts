@@ -237,11 +237,19 @@ export class AgentSessionRuntime {
 		}
 
 		const previousSessionFile = this.session.sessionFile;
-		let sessionManager = SessionManager.open(sessionPath, undefined, options?.cwdOverride);
+		let sessionManager = SessionManager.open(
+			sessionPath,
+			this.session.sessionManager.getCustomSessionDir(),
+			options?.cwdOverride,
+		);
 		assertSessionCwdExists(sessionManager, this.cwd);
 		await this.teardownCurrent("resume", sessionManager.getSessionFile());
 		// Resuming the current file must include usage persisted during teardown.
-		sessionManager = SessionManager.open(sessionPath, undefined, options?.cwdOverride);
+		sessionManager = SessionManager.open(
+			sessionPath,
+			this.session.sessionManager.getCustomSessionDir(),
+			options?.cwdOverride,
+		);
 		this.apply(
 			await this.createRuntime({
 				cwd: sessionManager.getCwd(),
@@ -274,7 +282,7 @@ export class AgentSessionRuntime {
 		}
 
 		const previousSessionFile = this.session.sessionFile;
-		const sessionDir = this.session.sessionManager.getSessionDir();
+		const sessionDir = this.session.sessionManager.getCustomSessionDir();
 		const sessionManager = this.session.sessionManager.isPersisted()
 			? SessionManager.create(this.cwd, sessionDir)
 			: SessionManager.inMemory(this.cwd);
@@ -339,7 +347,7 @@ export class AgentSessionRuntime {
 			if (!currentSessionFile) {
 				throw new Error("Persisted session is missing a session file");
 			}
-			const sessionDir = this.session.sessionManager.getSessionDir();
+			const sessionDir = this.session.sessionManager.getCustomSessionDir();
 			if (!targetLeafId) {
 				const sessionManager = SessionManager.create(this.cwd, sessionDir);
 				sessionManager.newSession({ parentSession: currentSessionFile });
@@ -364,7 +372,8 @@ export class AgentSessionRuntime {
 			const forkingCurrentLeaf = targetLeafId === this.session.sessionManager.getLeafId();
 			await this.session.shutdownTasks();
 			if (forkingCurrentLeaf) targetLeafId = this.session.sessionManager.getLeafId()!;
-			const sessionManager = SessionManager.open(currentSessionFile, sessionDir);
+			// Keep the cwd the session runs in; it differs from the header's after "continue in current cwd".
+			const sessionManager = SessionManager.open(currentSessionFile, sessionDir, this.cwd);
 			const forkedSessionPath = sessionManager.createBranchedSession(targetLeafId);
 			if (!forkedSessionPath) {
 				throw new Error("Failed to create forked session");
@@ -444,7 +453,11 @@ export class AgentSessionRuntime {
 			copyFileSync(resolvedPath, destinationPath, constants.COPYFILE_EXCL);
 		}
 
-		let sessionManager = SessionManager.open(destinationPath, sessionDir, cwdOverride);
+		let sessionManager = SessionManager.open(
+			destinationPath,
+			this.session.sessionManager.getCustomSessionDir(),
+			cwdOverride,
+		);
 		try {
 			assertSessionCwdExists(sessionManager, this.cwd);
 		} catch (error) {
@@ -453,7 +466,11 @@ export class AgentSessionRuntime {
 			throw error;
 		}
 		await this.teardownCurrent("resume", sessionManager.getSessionFile());
-		sessionManager = SessionManager.open(destinationPath, sessionDir, cwdOverride);
+		sessionManager = SessionManager.open(
+			destinationPath,
+			this.session.sessionManager.getCustomSessionDir(),
+			cwdOverride,
+		);
 		this.apply(
 			await this.createRuntime({
 				cwd: sessionManager.getCwd(),

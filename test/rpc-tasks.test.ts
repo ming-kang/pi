@@ -138,7 +138,7 @@ async function createSession(
 		writeFileSync(join(tempDir, "settings.json"), JSON.stringify({ tasks: { maxBackground } }));
 	}
 
-	const model = getModel("anthropic", "claude-sonnet-4-5");
+	const model = getModel("anthropic", "claude-sonnet-4-6");
 	if (!model) {
 		throw new Error("Test model not found");
 	}

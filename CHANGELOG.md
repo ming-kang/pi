@@ -7,6 +7,30 @@ This file records `@astralyn/pi` releases beginning with the first Fork-owned re
 ### Added
 
 - **Agent resume**: The bundled `Agent` tool now accepts an optional `resume` parameter (full Agent ID or unique prefix, with or without `agent-`) to continue a finished or cancelled Agent from its saved `transcript.jsonl` as a new immutable Task. Resumed runs keep the source transcript immutable, support concurrent forks, wait briefly when the target is `stopping` (such as right after `tasks kill`), reuse `sessionId` via an in-process lease on sequential same-model continuations to preserve prompt-cache affinity, record incremental usage/edits/calls, surface `Resumed from` in `/tasks` Details and a compact `resumed` tag in the Transcript, and append an internal `Agent ID` tail line to foreground saved results.
+- Adopted upstream v1.8.0:
+  - **MCP `2026-07-28` stateless protocol**: Pi still initiates connections with `initialize`, automatically speaks `2026-07-28` (`server/discover` and `subscriptions/listen` tool-list updates) with servers that reject `initialize` (restarting stdio servers once when needed), and supports `"protocol": "2026-07-28"` in `mcp.json`. See [Protocol versions](docs/mcp.md#protocol-versions).
+  - **`mcp.json` JSON Schema**: Added `schemas/mcp.schema.json` for editor validation and completion.
+  - **`pi.appendUsage()`**: Extensions can record model usage not carried by the session's own messages (such as external subagent runs), counted in session stats, `/session`, and footer totals. See [`pi.appendUsage()`](docs/extensions.md#piappendusagerecord).
+  - **Unloaded llama.cpp models in `/model`**: When the llama.cpp router autoloads models, `/model` lists models from the Hugging Face cache and `--models-dir` (not only presets) using their trained `context_length`, and `/login llama.cpp` waits for catalog refresh before printing guidance.
+  - **OpenRouter `/images` and decision models**: Codemode image generation supports OpenRouter `POST /images` models (`openrouter-images`); OpenCode Zen/Go (`jev-1.14`, `gemini-decision-1`, `gpt-6-luna-decision`, plus image input on Zen's `jev-1.13`/`jev-1.13-free`) and Baseten (`bison-1`, `groundhog-1`, `elephant-1`, `mammoth-1`, `joey-1`) decision models are available for `models.classify()` and `ctx.modelRegistry.classify()`.
+  - Added `SessionManager.getCustomSessionDir()` and the [Subscriptions](docs/subscriptions.md) documentation page.
+
+### Changed
+
+- Adopted upstream v1.8.0:
+  - **Breaking API changes**:
+    - `getShellConfig()` now returns `commandTransport: "env"` for Git Bash and other Windows `bash.exe` builds (except WSL launchers), passing commands via the new `SHELL_COMMAND_ENV_VAR` (`PI_BASH_COMMAND`) export instead of `argv`; adapted the bundled `shell-paths` extension accordingly.
+    - `SessionManager.open(path)` without `sessionDir` now creates new sessions (`/new`, `/fork`, `/clone`) in the default directory of the session's cwd instead of the opened file's folder; `usesDefaultSessionDir()` now checks whether a custom session directory was given.
+    - OpenRouter's chat-completions image API is renamed from `openrouter-images` to `openrouter-chat-images` (`openrouter-images` now refers to `POST /images`), with automatic migration for saved 1.7.0 catalogs.
+  - Changed the `opencode` default model from `kimi-k2.7-code` to `kimi-k3.1-pro`.
+  - Updated `cross-spawn` to `7.1.2` (GHSA-ghv9-86vm-4v8m) and `minimatch` to `11.0.9` (GHSA-cf2h-pxjq-68xw, GHSA-hqmv-qgp3-jx75, GHSA-c859-jr93-m5j4).
+
+### Fixed
+
+- Adopted upstream v1.8.0 fixes:
+  - Terminal, keyboard, and UI: Graceful session cleanup and `terminal_lost` crash reporting when a terminal disappears without `SIGHUP` (such as Windows console host exit); GNU screen defaults to 256 colors even with inherited `COLORTERM`; shifted characters, `Shift+Backspace`, and `Shift+Delete` work in dialogs, search boxes, and `/tree` search under Kitty CSI-u and xterm `modifyOtherKeys`; prefilled dialogs start with cursor at the end and preserve undo/kill-ring history; quoted lists/HTML/LaTeX keep quote color; `@` file autocomplete handles queries starting with `-`; HTML export preserves `$` in costs and embedded scripts (`highlight.js`).
+  - Sessions, `/tree`, and skills: Sessions opened with another working directory or from outside the session dir keep default storage semantics and resume hints, and opening a session no longer eagerly creates its directory; `/tree` branch summaries include a selected user/custom message and selecting a leaf user/custom message moves to its parent; same-tick concurrent `prompt()` calls queue instead of throwing; loaded skills copy `name`/`description` to avoid retaining whole `SKILL.md` buffers; WSL detection falls back to `/proc/version` when WSL env vars are absent.
+  - Windows, providers, and codemode: Long (>8 KB) and newline-only bash commands no longer truncate silently under Git Bash; `pi auth print-api-key` / `print-bearer-token` resolve `--model` with env/`models.json` keys; codemode forwards session ID to `models.classify()`/`models.generateImages()` and allows `const`/`let` named `tools`/`console`; retries and replay fixes for OpenAI Codex WebSocket, Claude OpenRouter/Bifrost reasoning signatures, Google `MALFORMED_RESPONSE`, OpenCode Go body-limit compaction, Bedrock `Too many tokens`, gateway SSE errors, repeated OAuth `/login`, DeepSeek prompt updates, Groq optional tool arguments, and Gemini URL-safe base64 thought signatures.
 
 ## [1.7.0] - 2026-11-28
 

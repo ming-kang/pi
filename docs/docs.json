@@ -24,6 +24,10 @@
           "path": "providers.md"
         },
         {
+          "title": "Subscriptions",
+          "path": "subscriptions.md"
+        },
+        {
           "title": "llama.cpp",
           "path": "llama-cpp.md"
         },

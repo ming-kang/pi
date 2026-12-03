@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it } from "vitest";
 import shellPathsExtension from "../../src/extensions/shell-paths/index.ts";
-import { getShellConfig } from "../../src/utils/shell.ts";
+import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "../../src/utils/shell.ts";
 import { createHarness, getMessageText, getToolResult, type Harness } from "./harness.ts";
 
 describe.skipIf(process.platform !== "win32")("shell-paths extension", () => {
@@ -26,7 +26,13 @@ describe.skipIf(process.platform !== "win32")("shell-paths extension", () => {
 		// Bash maps /tmp to the user's temp directory regardless of the TEMP that pi runs with.
 		const dir = `/tmp/pi-shell-paths-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 		const shell = getShellConfig();
-		cleanups.push(() => execFileSync(shell.shell, [...shell.args, `rm -rf '${dir}'`]));
+		const removeCommand = `rm -rf '${dir}'`;
+		const viaEnv = shell.commandTransport === "env";
+		cleanups.push(() =>
+			execFileSync(shell.shell, viaEnv ? shell.args : [...shell.args, removeCommand], {
+				...(viaEnv ? { env: { ...process.env, [SHELL_COMMAND_ENV_VAR]: removeCommand } } : {}),
+			}),
+		);
 		const harness = await createShellPathsHarness();
 		harness.setResponses([
 			fauxAssistantMessage(

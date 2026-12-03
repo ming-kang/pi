@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { posix, win32 } from "node:path";
 import type { ExtensionAPI } from "../../core/extensions/types.ts";
 import { normalizePath, normalizeWindowsShellPath } from "../../utils/paths.ts";
-import { getShellConfig } from "../../utils/shell.ts";
+import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "../../utils/shell.ts";
 
 /** Built-in tools whose `path` argument names a file or directory. */
 const PATH_TOOLS = new Set(["read", "write", "edit", "ls", "grep", "find"]);
@@ -34,10 +34,15 @@ function readMounts(shellPath: string | undefined): Promise<Mount[]> {
 			const shell = getShellConfig(shellPath ? normalizePath(shellPath) : undefined);
 			// Legacy WSL bash mounts live inside Linux; core already maps its /mnt/<drive> paths.
 			if (shell.commandTransport === "stdin") return resolve([]);
+			const viaEnv = shell.commandTransport === "env";
 			execFile(
 				shell.shell,
-				[...shell.args, "mount"],
-				{ timeout: MOUNT_TIMEOUT_MS, windowsHide: true },
+				viaEnv ? shell.args : [...shell.args, "mount"],
+				{
+					timeout: MOUNT_TIMEOUT_MS,
+					windowsHide: true,
+					...(viaEnv ? { env: { ...process.env, [SHELL_COMMAND_ENV_VAR]: "mount" } } : {}),
+				},
 				(error, stdout) => (error ? reject(error) : resolve(parseMounts(stdout))),
 			);
 		} catch (error) {

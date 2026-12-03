@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import shellPathsExtension from "../src/extensions/shell-paths/index.ts";
+import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "../src/utils/shell.ts";
 
 vi.mock("node:child_process", async (importOriginal) => ({
 	...(await importOriginal<typeof import("node:child_process")>()),
@@ -93,6 +94,28 @@ describe("shell-paths mount cache", () => {
 		await expect(callTool(pi, "read", undefined)).resolves.toBeUndefined();
 		await expect(callTool(pi, "read", "not an object")).resolves.toBeUndefined();
 		expect(execFileMock).not.toHaveBeenCalled();
+	});
+
+	it("passes mount via SHELL_COMMAND_ENV_VAR when shell config uses env transport", async () => {
+		vi.mocked(getShellConfig).mockReturnValueOnce({
+			shell: "C:\\Program Files\\Git\\bin\\bash.exe",
+			args: ["-c", "runner"],
+			commandTransport: "env",
+		});
+		const pi = createPi();
+		shellPathsExtension(pi as never);
+		queueMounts(null, "C:\\Users\\me\\AppData\\Local\\Temp on /tmp type ntfs (binary)\n");
+		const input = { path: "/tmp/build/log.txt" };
+		await callTool(pi, "read", input);
+		expect(execFileMock).toHaveBeenCalledWith(
+			"C:\\Program Files\\Git\\bin\\bash.exe",
+			["-c", "runner"],
+			expect.objectContaining({
+				env: expect.objectContaining({ [SHELL_COMMAND_ENV_VAR]: "mount" }),
+			}),
+			expect.any(Function),
+		);
+		expect(input.path).toBe("C:\\Users\\me\\AppData\\Local\\Temp\\build\\log.txt");
 	});
 
 	it("leaves drive paths and unrelated tools alone", async () => {
