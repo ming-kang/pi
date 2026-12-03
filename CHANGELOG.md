@@ -4,6 +4,8 @@ This file records `@astralyn/pi` releases beginning with the first Fork-owned re
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-03
+
 ### Added
 
 - **Agent resume**: The bundled `Agent` tool now accepts an optional `resume` parameter (full Agent ID or unique prefix, with or without `agent-`) to continue a finished or cancelled Agent from its saved `transcript.jsonl` as a new immutable Task. Resumed runs keep the source transcript immutable, support concurrent forks, wait briefly when the target is `stopping` (such as right after `tasks kill`), reuse `sessionId` via an in-process lease on sequential same-model continuations to preserve prompt-cache affinity, record incremental usage/edits/calls, surface `Resumed from` in `/tasks` Details and a compact `resumed` tag in the Transcript, and append an internal `Agent ID` tail line to foreground saved results.
