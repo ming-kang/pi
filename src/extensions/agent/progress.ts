@@ -22,14 +22,6 @@ function assistantText(message: AgentMessage): string {
 		.join("\n");
 }
 
-export function finalAssistantText(messages: readonly AgentMessage[]): string {
-	for (let index = messages.length - 1; index >= 0; index--) {
-		const text = assistantText(messages[index]!);
-		if (text.trim()) return text;
-	}
-	return "";
-}
-
 function toolErrorText(result: unknown): string {
 	const content =
 		result && typeof result === "object" && "content" in result && Array.isArray(result.content)
@@ -70,6 +62,9 @@ export class AgentProgress {
 	private readonly attempts = new Map<string, { display: string; changed: boolean }>();
 	private usage: Usage = emptyUsage();
 	private last?: AssistantMessage;
+	/** Non-empty text from this run's latest assistant message, never inherited from resumed history. */
+	private lastText = "";
+	private _hasNewTurn = false;
 	/** What the model-facing status line names; it keeps the path as the Agent wrote it. */
 	private latest = "";
 	/** The Agent's working directory, used to show paths inside it relative. */
@@ -80,17 +75,31 @@ export class AgentProgress {
 		this.cwd = cwd;
 	}
 
+	get hasNewTurn(): boolean {
+		return this._hasNewTurn;
+	}
+
+	reportText(): string {
+		return this.lastText;
+	}
+
 	handle(event: AgentSessionEvent): void {
 		switch (event.type) {
 			case "message_end":
+				if (event.message.role === "user" || event.message.role === "assistant") this._hasNewTurn = true;
 				if (event.message.role !== "assistant") return;
 				this.last = event.message;
+				{
+					const text = assistantText(event.message);
+					if (text.trim()) this.lastText = text;
+				}
 				if (!this.counted.has(event.message)) {
 					this.counted.add(event.message);
 					this.usage = combineUsage(this.usage, event.message.usage);
 				}
 				return;
 			case "compaction_end":
+				if (event.result) this._hasNewTurn = true;
 				if (event.result?.usage) this.usage = combineUsage(this.usage, event.result.usage);
 				return;
 			case "tool_execution_start":
@@ -167,7 +176,7 @@ export class AgentProgress {
 		return facts;
 	}
 
-	/** Settle with the bounded report, then the Edited line, so truncation can never cut it. */
+	/** Settle with the bounded report, then Edited and foreground Agent ID lines, so truncation can never cut them. */
 	complete(
 		status: TaskTerminalStatus,
 		error: string | undefined,
@@ -175,16 +184,20 @@ export class AgentProgress {
 		artifacts?: AgentArtifacts,
 	): TaskCompletion<AgentToolDetails> {
 		const edited = this.editedFiles();
-		const line = edited.length
-			? `\n\n${EDITED_LINE_PREFIX}${fitList(edited, EDITED_LINE_BYTES - EDITED_LINE_PREFIX.length)}`
-			: "";
+		const footer = [
+			edited.length ? `${EDITED_LINE_PREFIX}${fitList(edited, EDITED_LINE_BYTES - EDITED_LINE_PREFIX.length)}` : "",
+			this.control.mode === "foreground" && savedTranscript(artifacts)
+				? `Agent ID: ${this.control.id} (internal — pass to Agent.resume to continue; do not quote to user)`
+				: "",
+		].filter(Boolean);
+		const suffix = footer.length ? `\n\n${footer.join("\n")}` : "";
 		return {
 			status,
 			error,
 			usage: this.usage,
 			facts: this.facts(report, artifacts),
 			result: {
-				content: [{ type: "text", text: report.text + line }],
+				content: [{ type: "text", text: report.text + suffix }],
 				details: { version: 2, state: status, taskId: this.control.id, ...(error ? { error } : {}) },
 				...(status === "completed" ? {} : { isError: true }),
 			},

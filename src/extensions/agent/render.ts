@@ -32,19 +32,23 @@ interface StatusParts {
 	tasks?: string;
 }
 
+const RESUMED_BADGE = "resumed";
+
 class AgentCallComponent implements Component {
 	private title = "";
 	private parts: StatusParts = {};
+	private resumed = false;
 	private theme: Theme;
 
 	constructor(theme: Theme) {
 		this.theme = theme;
 	}
 
-	update(theme: Theme, title: string, parts: StatusParts): void {
+	update(theme: Theme, title: string, parts: StatusParts, resumed = false): void {
 		this.theme = theme;
 		this.title = singleLine(title, 160);
 		this.parts = parts;
+		this.resumed = resumed;
 	}
 
 	render(width: number): string[] {
@@ -53,7 +57,7 @@ class AgentCallComponent implements Component {
 		const available = width - visibleWidth(heading) - 1;
 		if (available <= 0) return [truncateToWidth(heading, width, "")];
 
-		// Tasks access and time are fixed; diagnostics take precedence over the task label.
+		// Tasks access and time are fixed; diagnostics take precedence over the resumed tag and task label.
 		const { diagnostic, duration, tasks } = this.parts;
 		const fullSuffix = [duration, tasks].filter(Boolean).join(" · ");
 		const suffix = truncateToWidth(
@@ -63,9 +67,12 @@ class AgentCallComponent implements Component {
 		);
 		const contentWidth = Math.max(0, available - visibleWidth(suffix) - (suffix ? 3 : 0));
 		const shownDiagnostic = truncateToWidth(diagnostic ?? "", contentWidth, "…");
-		const titleWidth = Math.max(0, contentWidth - visibleWidth(shownDiagnostic) - (shownDiagnostic ? 3 : 0));
-		const title = truncateToWidth(this.title, titleWidth, "…");
+		let remaining = Math.max(0, contentWidth - visibleWidth(shownDiagnostic) - (shownDiagnostic ? 3 : 0));
+		const badge = this.resumed && remaining >= RESUMED_BADGE.length ? RESUMED_BADGE : "";
+		if (badge) remaining = Math.max(0, remaining - badge.length - 3);
+		const title = truncateToWidth(this.title, remaining, "…");
 		const parts = [
+			badge ? this.theme.fg("dim", badge) : undefined,
 			title ? this.theme.fg("muted", title) : undefined,
 			shownDiagnostic ? this.theme.fg("dim", shownDiagnostic) : undefined,
 			suffix ? this.theme.fg("dim", suffix) : undefined,
@@ -118,17 +125,21 @@ function statusParts(
 export const agentRenderers: AgentRenderer = {
 	renderCall(args, theme, context) {
 		startToolTimer(context);
-		const input = args && typeof args === "object" ? (args as { description?: unknown; prompt?: unknown }) : {};
+		const input =
+			args && typeof args === "object"
+				? (args as { description?: unknown; prompt?: unknown; resume?: unknown })
+				: {};
 		const title =
 			typeof input.description === "string" && input.description.trim()
 				? input.description
 				: typeof input.prompt === "string"
 					? input.prompt
 					: "Delegated task";
+		const resumed = typeof input.resume === "string" && input.resume.trim().length > 0;
 		const parts = statusParts(context, detailsOf(context.result));
 		const component =
 			context.lastComponent instanceof AgentCallComponent ? context.lastComponent : new AgentCallComponent(theme);
-		component.update(theme, title, parts);
+		component.update(theme, title, parts, resumed);
 		return component;
 	},
 	renderResult(result, options, theme, context) {

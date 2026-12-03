@@ -237,6 +237,60 @@ describe("Agent transcript renderer", () => {
 		expect(rendered).toContain("src/6.ts");
 	});
 
+	it("marks resumed calls in the heading row, updates lastComponent as args stream, and degrades safely on narrow widths", () => {
+		const completed = result("completed", "Report.");
+		const streamingCtx = context(result("running"), {
+			args: { description: "Fix store.ts", prompt: "Also fix store.ts" },
+			isPartial: true,
+		});
+		const component = call(streamingCtx);
+		expect(stripVTControlCharacters(component.render(100).join("\n"))).not.toContain("resumed");
+
+		// Streaming args add `resume` on the reused component.
+		streamingCtx.lastComponent = component;
+		streamingCtx.args = {
+			resume: "agent-3f2a9c01b7de",
+			description: "Fix store.ts",
+			prompt: "Also fix store.ts",
+		};
+		expect(call(streamingCtx)).toBe(component);
+		expect(stripVTControlCharacters(component.render(100).join("\n"))).toBe(
+			"Agent resumed · Fix store.ts · read src/6.ts",
+		);
+
+		const settledCtx = context(completed, {
+			args: { resume: "agent-3f2a9c01b7de", description: "Fix store.ts", prompt: "Also fix store.ts" },
+			lastComponent: component,
+		});
+		expect(call(settledCtx)).toBe(component);
+		expect(stripVTControlCharacters(component.render(100).join("\n"))).toBe(
+			"Agent resumed · Fix store.ts · 6.5s · /tasks",
+		);
+
+		// Width safety across narrow terminals; 20-col prioritizes duration and /tasks by dropping resumed.
+		for (const width of [0, 1, 5, 10, 20, 40, 60, 100]) {
+			const lines = component.render(width);
+			for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+			const text = stripVTControlCharacters(lines.join("\n"));
+			if (width === 20) {
+				expect(text).toContain("6.5s");
+				expect(text).toContain("/tasks");
+				expect(text).not.toContain("resumed");
+			}
+			if (width >= 40) {
+				expect(text).toContain("resumed");
+				expect(text).toContain("6.5s");
+				expect(text).toContain("/tasks");
+			}
+		}
+
+		// Clearing resume on reuse removes the badge.
+		settledCtx.args = { description: "Fresh task", prompt: "Do fresh work" };
+		expect(stripVTControlCharacters(call(settledCtx).render(100).join("\n"))).toBe(
+			"Agent Fresh task · 6.5s · /tasks",
+		);
+	});
+
 	describe("clock lifecycle", () => {
 		beforeEach(() => vi.useFakeTimers());
 		afterEach(() => {
