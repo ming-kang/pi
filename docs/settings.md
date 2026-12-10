@@ -461,8 +461,8 @@ CLI tool options override this setting for one invocation. `--tools` with only `
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `codemode.mode` | `"on"` | `on` keeps direct tool declarations and appends a note on calling them from scripts; `only` hides callable tools from direct model access and lists them in codemode. See [Codemode](codemode.md) |
-| `codemode.inlineBudget` | `3000` | Estimated tokens for inline tool declarations; scripts discover the rest with `searchTools()` |
+| `codemode.mode` | `"on"` | `on` keeps direct tool declarations and appends script-call notes only for tools that resolve to values; `only` hides callable tools from direct model access and lists them with declarations in the `codemode` prompt section. See [Codemode](codemode.md) |
+| `codemode.inlineBudget` | `0` | Estimated tokens the `codemode` prompt section may spend on tool declarations; scripts look up the rest with `api()` |
 | `tasks.maxBackground` | `8` | Maximum concurrent background tasks (1–128) |
 | `tasks.maxHistory` | `64` | Maximum retained terminal tasks per cohort (foreground and background, 1–1024) |
 | `tasks.maxBackgroundOutputMb` | `20` | Maximum background shell log size in MiB (1–1024) |

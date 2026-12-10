@@ -1,5 +1,5 @@
 import { type AuthType, type CredentialStore, InMemoryCredentialStore } from "@earendil-works/pi-ai";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import { ModelRuntime } from "../src/core/model-runtime.ts";
 
@@ -33,6 +33,35 @@ function testModel(id: string) {
 }
 
 describe("ModelRuntime auth options", () => {
+	afterEach(() => vi.unstubAllEnvs());
+
+	it("omits Google AI Ultra unless an approved client is configured", async () => {
+		vi.stubEnv("PI_GOOGLE_AI_ULTRA_CLIENT_ID", "");
+		vi.stubEnv("PI_GOOGLE_AI_ULTRA_CLIENT_SECRET", "");
+		const runtime = await ModelRuntime.create({ credentials: AuthStorage.inMemory(), modelsPath: null });
+
+		expect(runtime.getProviders().some((provider) => provider.id === "google-ai-ultra")).toBe(false);
+	});
+
+	it("registers Google AI Ultra with a configured client", async () => {
+		vi.stubEnv("PI_GOOGLE_AI_ULTRA_CLIENT_ID", "client-id");
+		vi.stubEnv("PI_GOOGLE_AI_ULTRA_CLIENT_SECRET", "client-secret");
+		const runtime = await ModelRuntime.create({ credentials: AuthStorage.inMemory(), modelsPath: null });
+
+		const provider = runtime.getProviders().find((entry) => entry.id === "google-ai-ultra");
+		expect(provider).toMatchObject({ id: "google-ai-ultra", name: "Google AI Ultra plan" });
+		expect(provider?.auth.oauth).toBeDefined();
+	});
+
+	it("rejects a partial Google AI Ultra client configuration", async () => {
+		vi.stubEnv("PI_GOOGLE_AI_ULTRA_CLIENT_ID", "client-id");
+		vi.stubEnv("PI_GOOGLE_AI_ULTRA_CLIENT_SECRET", "");
+
+		await expect(ModelRuntime.create({ credentials: AuthStorage.inMemory(), modelsPath: null })).rejects.toThrow(
+			"PI_GOOGLE_AI_ULTRA_CLIENT_ID and PI_GOOGLE_AI_ULTRA_CLIENT_SECRET must be set together",
+		);
+	});
+
 	it("accepts a pi-ai CredentialStore", async () => {
 		const credentials = new InMemoryCredentialStore();
 		await credentials.modify("anthropic", async () => ({ type: "api_key", key: "stored-key" }));

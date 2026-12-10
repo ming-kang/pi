@@ -575,6 +575,12 @@ interface ProviderModelConfig {
   /** Custom headers for this specific model. */
   headers?: Record<string, string>;
 
+  /** Place among similar matches in model lists and fuzzy lookups (lower sorts first; default 0). */
+  rank?: number;
+
+  /** Short note that model lists show next to the model and search. */
+  label?: string;
+
   /** Compatibility settings for the selected API. */
   compat?: {
     // openai-completions
@@ -610,6 +616,10 @@ interface ProviderModelConfig {
   };
 }
 ```
+
+Set `rank` and `label` when a catalog lists the same model more than once, or lists entries users rarely want. `/model` and `/scoped-models` show `label` next to the model ID, and model search matches it. A higher `rank` moves the model below similar search matches, while a clearly better match still wins. `--list-models` sorts by rank within each provider, and a fuzzy `--model` pattern that matches several models picks the lowest rank first.
+
+`rank` is one scale across all providers, not an order within your provider: search and `--model` compare it between models of different providers. Give a rank only to entries that are second choices for everyone, such as duplicates and helper models.
 
 `openrouter` sends `reasoning: { effort }`. `deepseek` sends `thinking: { type: "enabled" | "disabled" }` and `reasoning_effort` when enabled. `together` sends `reasoning: { enabled }` and also `reasoning_effort` when `supportsReasoningEffort` is enabled. `qwen` is for DashScope-style top-level `enable_thinking`. Use `qwen-chat-template` for local Qwen-compatible servers that read `chat_template_kwargs.enable_thinking` and need `preserve_thinking`. Use `chat-template` for configurable `chat_template_kwargs`, for example DeepSeek V3.x behind vLLM with `chatTemplateKwargs: { "thinking": { "$var": "thinking.enabled" } }`. Use `thinkingFormat: "baseten"` with `chatTemplateArgs` when the provider expects toggle values under `chat_template_args` and optionally supports top-level `reasoning_effort`.
 `thinkingTokenBudgetField` sends a clamped per-level thinking budget as a top-level request field (`thinking_token_budget` on vLLM, `thinking_budget` on Qwen/SGLang, `thinking_budget_tokens` on llama.cpp). `supportsThinkingTokenBudget: true` is an alias for the vLLM field name. Do not combine it with `reasoning_effort` on DashScope Qwen models.

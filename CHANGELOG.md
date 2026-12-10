@@ -4,6 +4,32 @@ This file records `@astralyn/pi` releases beginning with the first Fork-owned re
 
 ## [Unreleased]
 
+### Added
+
+- Adopted upstream v1.9.0:
+  - **Google AI Ultra plan sign-in (adapted)**: upstream Pi adds `/login google-ai-ultra` for Gemini 4 Hydrogen, Neon, Carbon and Gemini 3.5 Flash-Lite on the plan's monthly allowance. Because Google approved upstream Pi's OAuth client for upstream Pi only, this distribution does not embed that client; `google-ai-ultra` is registered when both `PI_GOOGLE_AI_ULTRA_CLIENT_ID` and `PI_GOOGLE_AI_ULTRA_CLIENT_SECRET` name an approved client. See [Google AI Ultra plan](docs/subscriptions.md#google-ai-ultra-plan).
+  - **Codemode `api()` lookup and a shorter description**: scripts look up namespaces and tools with `api()`, and the tools scripts can call, MCP servers included, are listed in a `codemode` system prompt section. See [Find tools](docs/codemode.md#find-tools).
+  - **Ranked and labelled models**: `/model` and `/scoped-models` show labels such as `preset`, `hf cache` and `draft for <preset>`, match them in search, rank similar matches, and list llama.cpp's loaded models and presets above cache copies and draft models. Extension providers can set `label` and `rank`. See [Manage models](docs/llama-cpp.md#manage-models) and [custom providers](docs/custom-provider.md#supply-and-refresh-models).
+  - `pi.getAllTools()` now reports each tool's `outputSchema`.
+
+### Changed
+
+- Adopted upstream v1.9.0:
+  - The `codemode` description is about a third as long and stable across sessions; callable tools move to a `codemode` system prompt section. `codemode.inlineBudget` now defaults to `0` (was `3000`), while `codemode.mode: "only"` still lists hidden tools with declarations and guidelines.
+  - Codemode tool descriptions only mention script result resolution for tools that resolve to values, and scripts accepting a tool name with different case or punctuation (`tools.Bash`) call the matching tool instead of failing with "Did you mean".
+  - `/model` and `/llama` order llama.cpp entries by origin and rank duplicate cache or draft entries below presets; `--list-models` sorts by rank within each provider, and fuzzy `--model` lookups prefer lower-ranked duplicates last.
+
+### Fixed
+
+- Adopted upstream v1.9.0 fixes:
+  - Codemode namespace-filtered `searchTools()` no longer ranks every tool in a namespace merely because the namespace text matched.
+  - MCP `direct` tools whose parameter names providers reject (such as `$vectorSearch`) are reached through codemode instead of making every request fail, and `/mcp` explains the problem.
+  - llama.cpp catalogs configured only through `LLAMA_BASE_URL`/`LLAMA_API_KEY` refresh correctly at startup and after `/login`.
+  - Exported `ProviderModelConfig` types now include `samplingParamsByThinkingLevel` and classifier `compat`, sharing one definition with `pi.registerProvider()`.
+  - Invalid `keybindings.json` files now produce startup and `/reload` warnings instead of being ignored silently.
+  - `pi update` no longer installs or reports a separate project copy when a project package entry with `autoload: false` only filters a user package.
+  - Stdio MCP wrapper/helper processes no longer outlive a server that exits on its own, and the MCP OAuth callback server answers malformed request targets with 400 instead of throwing.
+
 ## [1.8.0] - 2026-12-03
 
 ### Added

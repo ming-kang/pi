@@ -82,6 +82,7 @@ These variables are read by Pi itself:
 | `PI_CODING_AGENT_SESSION_DIR` | Override session storage; overridden by `--session-dir` |
 | `PI_PACKAGE_DIR` | Override the package directory, useful for Nix/Guix store paths |
 | `PI_OFFLINE` | Disable startup network operations, including npm version checks, package update checks, and model refresh |
+| `PI_GOOGLE_AI_ULTRA_CLIENT_ID`, `PI_GOOGLE_AI_ULTRA_CLIENT_SECRET` | Approved Google `Desktop app` OAuth client used to enable `google-ai-ultra`; both are required. See [Google AI Ultra plan](subscriptions.md#google-ai-ultra-plan) |
 | `PI_SKIP_VERSION_CHECK` | Skip the Pi version update check at startup. This prevents the npm registry latest-version request |
 | `PI_SELF_UPDATE_COMMAND` | Command `pi update` runs to update Pi itself, split on whitespace, with `{packageName}`, `{version}`, and `{installSpec}` placeholders. Takes precedence over the `selfUpdateCommand` setting. See [Custom update command](usage.md#custom-update-command) |
 | `PI_CODEMODE_MAX_WORKERS` | Maximum codemode workers alive at once across all sessions in the process; default `2`. Each worker's script may use up to 256 MB. Raise it when one process runs several sessions, such as in-process subagents. Further scripts wait for a free worker. See [Codemode](codemode.md) |
