@@ -80,22 +80,6 @@
 			]
 		},
 		{
-			"id": "google-ai-ultra-client",
-			"why": "The distribution cannot reuse upstream Pi's Google-approved OAuth client, so Google AI Ultra is registered only from explicit client environment variables.",
-			"paths": [
-				{
-					"path": "src/core/client-identity.ts"
-				},
-				{
-					"path": "src/core/model-runtime.ts"
-				}
-			],
-			"tests": [
-				"test/model-runtime-auth-options.test.ts"
-			],
-			"watch": "The distribution has its own approved Google AI Ultra OAuth client."
-		},
-		{
 			"id": "bundled-extensions",
 			"why": "The distribution adds configurable bundled extensions alongside upstream built-ins.",
 			"paths": [

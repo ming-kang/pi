@@ -31,7 +31,7 @@ In Pi, run `/login`, choose **Sign in with an API key**, pick the plan, and past
 |---|---|---|
 | [ChatGPT plan](#chatgpt-plan) | `openai`, `openai-codex` | Sign in |
 | [GitHub Copilot](#github-copilot) | `github-copilot` | Sign in |
-| [Google AI Ultra plan](#google-ai-ultra-plan) | `google-ai-ultra` | Sign in, with an approved OAuth client |
+| [Google AI Ultra plan](#google-ai-ultra-plan) | `google-ai-ultra` | Sign in |
 | [Kimi Code](#kimi-code) | `kimi-coding` | Sign in or API key |
 | [Meta Muse](#meta-muse) | `meta` | Sign in |
 | [SuperGrok or X Premium](#supergrok-or-x-premium) | `xai` | Sign in |
@@ -55,11 +55,11 @@ ChatGPT Business workspaces have their own usage limits; when one is reached, as
 
 Run `/login github-copilot`. Pi asks for a GitHub Enterprise domain (leave it blank for github.com), then shows a code to enter on GitHub. The model list follows what your Copilot plan includes.
 
+<a id="google-ai-ultra-plan"></a>
+
 ### Google AI Ultra plan
 
-Use Gemini models on a Google AI Ultra plan. Google approves OAuth clients separately for each application, so this distribution cannot reuse upstream Pi's client. The `google-ai-ultra` provider is registered only when both `PI_GOOGLE_AI_ULTRA_CLIENT_ID` and `PI_GOOGLE_AI_ULTRA_CLIENT_SECRET` name a Google `Desktop app` OAuth client approved for the application you are running; without them, `/login` does not offer the provider.
-
-With both variables set:
+Use Gemini models on your Google AI Ultra plan.
 
 1. Run `/login google-ai-ultra`, or `/login`, **Sign in with an account**, **Google AI Ultra plan**.
 2. In the browser, continue with the Google account that has the AI Ultra plan and allow access.

@@ -3,18 +3,15 @@ import type { GoogleAiUltraClient } from "@earendil-works/pi-ai/providers/google
 import { VERSION } from "../config.ts";
 
 /**
- * The distribution cannot reuse upstream pi's Google-approved OAuth client. Operators of an approved client can
- * opt in through the environment; both parts are required because installed-app secrets are public by design.
+ * pi's Google `Desktop app` OAuth client for the Google AI Ultra plan, approved by Google for pi only. Forks and other
+ * apps must register their own client. The secret is public by design: an installed app's secret cannot be kept
+ * secret (RFC 8252 8.5), and Google treats it as non-confidential. Loopback redirect, PKCE and DPoP protect the
+ * user's sign-in.
  */
-export function getGoogleAiUltraClient(env: NodeJS.ProcessEnv = process.env): GoogleAiUltraClient | undefined {
-	const clientId = env.PI_GOOGLE_AI_ULTRA_CLIENT_ID;
-	const clientSecret = env.PI_GOOGLE_AI_ULTRA_CLIENT_SECRET;
-	if (!clientId && !clientSecret) return undefined;
-	if (!clientId || !clientSecret) {
-		throw new Error("PI_GOOGLE_AI_ULTRA_CLIENT_ID and PI_GOOGLE_AI_ULTRA_CLIENT_SECRET must be set together");
-	}
-	return { clientId, clientSecret };
-}
+export const PI_GOOGLE_AI_ULTRA_CLIENT: GoogleAiUltraClient = {
+	clientId: "1023131902207-qip7ip8p3hl0hi4cptjkv2dkigkt03om.apps.googleusercontent.com",
+	clientSecret: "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",
+};
 
 /**
  * How pi's requests identify it to providers: a detailed `User-Agent` with pi's version, and attribution to pi as a
