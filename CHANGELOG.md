@@ -21,6 +21,7 @@ This file records `@astralyn/pi` releases beginning with the first Fork-owned re
 
 ### Fixed
 
+- `/provider` now shows the same built-in catalog as `/model`: models that arrive through the refreshed remote catalog appear in Built-in models and can be overridden, instead of only the catalog bundled with this build. Opening a built-in provider quietly rechecks its catalog, the Built-in models page gains an `alt+r` refresh that force-pulls the latest catalog and announces new models, overlay-only models are marked `new` and show their name and context/output metadata, overrides for models no longer in the catalog stay visible as `not in catalog`, and the provider list shows runtime model counts.
 - Updated `minimatch` to `11.0.10` for GHSA-3924-r96c-gp9w, and the development-only nested `cross-spawn` copy to `6.0.10` for GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, and GHSA-w3gc-668g-rf8f.
 - Adopted upstream v1.9.0 fixes:
   - Codemode namespace-filtered `searchTools()` no longer ranks every tool in a namespace merely because the namespace text matched.

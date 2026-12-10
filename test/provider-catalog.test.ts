@@ -4,6 +4,8 @@ import {
 	builtinCatalogIndex,
 	builtinDefaults,
 	computeFieldChanges,
+	EffectiveCatalog,
+	hasBundledModel,
 	isBuiltinProviderId,
 	matchBuiltinModels,
 } from "../src/extensions/provider/catalog.ts";
@@ -58,6 +60,46 @@ describe("provider builtin catalog", () => {
 		expect(defaults.api).toBe("anthropic-messages");
 		expect(defaults.baseUrl).toContain("anthropic.com");
 		expect(builtinDefaults("definitely-not-a-provider")).toEqual({});
+	});
+
+	const remoteOnly = {
+		id: "deepseek-v5",
+		name: "DeepSeek V5",
+		api: "openai-completions",
+		provider: "deepseek",
+		baseUrl: "https://api.deepseek.com",
+		reasoning: true,
+		input: ["text"],
+		cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 999000,
+		maxTokens: 64000,
+	} as unknown as Model<Api>;
+
+	test("the effective catalog prefers the runtime overlay and falls back to the bundled catalog", () => {
+		let resolved: readonly Model<Api>[] = [];
+		const catalog = new EffectiveCatalog((providerId) => (providerId === "deepseek" ? resolved : []));
+		// Nothing resolved yet (e.g. radius-style lazy providers): bundled models stand in.
+		expect(catalog.ids("deepseek")).toEqual(["deepseek-flash", "deepseek-v4-pro"]);
+		expect(hasBundledModel("deepseek", "deepseek-v5")).toBe(false);
+		expect(hasBundledModel("deepseek", "deepseek-v4-pro")).toBe(true);
+		// Once the overlay resolves, it replaces the bundled list wholesale.
+		resolved = [remoteOnly];
+		catalog.invalidate("deepseek");
+		expect(catalog.ids("deepseek")).toEqual(["deepseek-v5"]);
+		expect(catalog.model("deepseek", "deepseek-v5")?.contextWindow).toBe(999000);
+		expect(catalog.models("definitely-not-a-provider")).toEqual([]);
+		// Defaults resolve against the effective catalog, overlay-only ids included.
+		expect(builtinDefaults("deepseek", "deepseek-v5", undefined, catalog.models("deepseek"))).toEqual({
+			api: "openai-completions",
+			baseUrl: "https://api.deepseek.com",
+		});
+	});
+
+	test("matching against the effective index finds overlay-only models", () => {
+		const index = [{ providerId: "deepseek", model: remoteOnly }];
+		const matches = matchBuiltinModels("deepseek-v5", "openai-completions", 8, index);
+		expect(matches[0]?.tier).toBe("exact");
+		expect(matches[0]?.entry.model.id).toBe("deepseek-v5");
 	});
 });
 

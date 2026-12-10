@@ -15,10 +15,10 @@ import type { ModelRuntime } from "../../../core/model-runtime.ts";
 import { DynamicBorder } from "../../../modes/interactive/components/dynamic-border.ts";
 import { keyHint, rawKeyHint } from "../../../modes/interactive/components/keybinding-hints.ts";
 import type { Theme } from "../../../modes/interactive/theme/theme.ts";
-import { builtinModelFields, builtinModelIds, isBuiltinProviderId } from "../catalog.ts";
+import { builtinModelFields, EffectiveCatalog, isBuiltinProviderId } from "../catalog.ts";
 import { effectiveModelSettings, hasProviderSettings } from "../configuration.ts";
 import { fetchProviderModels, importProviderModels } from "../connection.ts";
-import { API_TYPES } from "../constants.ts";
+import { API_TYPES, formatError, plural } from "../constants.ts";
 import { type DraftModelHandle, ProviderEdits } from "../editing.ts";
 import type { RefreshCoordinator } from "../refresh.ts";
 import type { ModelsJsonStore } from "../store.ts";
@@ -37,7 +37,7 @@ export interface ProviderEditorOptions {
 	providerId: string;
 	/** Session model at /provider open time; protects it and its provider from delete/rename. */
 	currentModel?: { provider: string; id: string };
-	runtime: CredentialRuntime & Pick<ModelRuntime, "getAuth">;
+	runtime: CredentialRuntime & Pick<ModelRuntime, "getAuth" | "getCatalogModels">;
 	notify: (message: string, type: "info" | "warning" | "error") => void;
 }
 
@@ -115,7 +115,14 @@ export class ProviderEditorScreen implements Component, Focusable {
 	/** Built-in providers list the catalog behind Built-in models; custom ones discover through Fetch models. */
 	private readonly builtin: boolean;
 	/** The built-in catalog's model ids; empty for custom providers. */
-	private readonly catalogIds: readonly string[];
+	private catalogIds: readonly string[] = [];
+	/** Live effective catalogs (remote overlay included), re-read after a catalog refresh. */
+	private readonly catalog: EffectiveCatalog;
+	private readonly catalogAbort = new AbortController();
+	private catalogRun: { force: boolean; promise: Promise<readonly string[]> } | undefined;
+	private catalogRefreshing = false;
+	/** Last forced-refresh outcome shown in the Built-in models pane; cleared by the next run. */
+	private catalogStatusText: string | undefined;
 	private readonly removal: (typeof REMOVAL)[keyof typeof REMOVAL];
 	private disposed = false;
 	private _focused = false;
@@ -136,15 +143,24 @@ export class ProviderEditorScreen implements Component, Focusable {
 		this.done = done;
 		this.options = options;
 		this.builtin = isBuiltinProviderId(options.providerId);
-		this.catalogIds = this.builtin ? builtinModelIds(options.providerId) : [];
+		this.catalog = new EffectiveCatalog((providerId) => options.runtime.getCatalogModels?.(providerId) ?? []);
 		this.removal = REMOVAL[this.builtin ? "builtin" : "custom"];
-		this.edits = new ProviderEdits(options.store, options.providerId, options.refresher, () => this.refresh());
+		this.edits = new ProviderEdits(
+			options.store,
+			options.providerId,
+			options.refresher,
+			() => this.refresh(),
+			(providerId) => this.catalog.models(providerId),
+		);
 		this.host = this.createHost();
 		this.rebuildLeftItems();
 		this.leftIndex = this.selectableIndex(0);
 		this.resetRightStack();
 		const fresh = !this.builtin && options.store.isDraftProvider(options.providerId);
 		if (fresh && Object.keys(options.store.getProvider(options.providerId) ?? {}).length === 0) this.startSetup();
+		// A built-in opens with a quiet catalog check: the runtime usually answers
+		// from its freshness window alone, and anything newer lands in place.
+		if (this.builtin) void this.refreshCatalogInternal(false);
 	}
 
 	/**
@@ -192,6 +208,7 @@ export class ProviderEditorScreen implements Component, Focusable {
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
+		this.catalogAbort.abort();
 		for (const pane of this.stack) pane.dispose?.();
 		this.stack = [];
 		// A draft not worth writing (an untouched built-in, or a new provider holding only
@@ -270,6 +287,7 @@ export class ProviderEditorScreen implements Component, Focusable {
 
 	private rebuildLeftItems(): void {
 		const { store, providerId } = this.options;
+		this.catalogIds = this.builtin ? this.catalog.ids(providerId) : [];
 		const items: LeftItem[] = [{ section: "SETUP" }, this.authenticationRow()];
 		if (!this.builtin) items.push(this.fetchRow());
 		const models = store.getModels(providerId);
@@ -279,8 +297,15 @@ export class ProviderEditorScreen implements Component, Focusable {
 		if (this.builtin) {
 			// Only customized catalog models get a row; the full catalog stays behind Built-in models.
 			const overrides = store.getProvider(providerId)?.modelOverrides ?? {};
+			const known = new Set(this.catalogIds);
+			const modeled = new Set(models.map((model) => model.id));
 			for (const modelId of this.catalogIds) {
 				if (Object.hasOwn(overrides, modelId)) items.push(this.overrideRow(modelId));
+			}
+			// An override for a model the catalog never had (hand-written, or since removed upstream)
+			// is still saved config: keep it visible and resettable instead of hiding it.
+			for (const modelId of Object.keys(overrides)) {
+				if (!known.has(modelId) && !modeled.has(modelId)) items.push(this.orphanOverrideRow(modelId));
 			}
 			items.push(this.builtinModelsRow());
 		}
@@ -351,8 +376,23 @@ export class ProviderEditorScreen implements Component, Focusable {
 			middleTruncate: true,
 			label: () => {
 				const own = store.getProvider(providerId)?.modelOverrides?.[modelId];
-				return { text: builtinModelFields(providerId, modelId, own)?.name ?? modelId };
+				return {
+					text:
+						builtinModelFields(providerId, modelId, own, this.catalog.model(providerId, modelId))?.name ??
+						modelId,
+				};
 			},
+			pane: () => new ModelFieldsPane(this.host, this.edits.override(modelId)),
+			remove: { verb: "reset", run: () => this.resetOverride(modelId) },
+		};
+	}
+
+	/** An override whose model is not in the effective catalog: editable against an id-only base. */
+	private orphanOverrideRow(modelId: string): LeftRow {
+		return {
+			key: `override:${modelId}`,
+			middleTruncate: true,
+			label: () => ({ text: modelId, note: "· not in catalog", dim: true }),
 			pane: () => new ModelFieldsPane(this.host, this.edits.override(modelId)),
 			remove: { verb: "reset", run: () => this.resetOverride(modelId) },
 		};
@@ -629,11 +669,19 @@ export class ProviderEditorScreen implements Component, Focusable {
 			refresh: () => this.refresh(),
 			notify: (message, type) => this.options.notify(message, type),
 			effectiveApi: (model) => {
-				return effectiveModelSettings(providerId, store.getProvider(providerId), model).api;
+				return effectiveModelSettings(providerId, store.getProvider(providerId), model, (id) =>
+					this.catalog.models(id),
+				).api;
 			},
 			effectiveBaseUrl: (model) => {
-				return effectiveModelSettings(providerId, store.getProvider(providerId), model).baseUrl;
+				return effectiveModelSettings(providerId, store.getProvider(providerId), model, (id) =>
+					this.catalog.models(id),
+				).baseUrl;
 			},
+			catalogIndex: () => this.catalog.index(),
+			catalogModels: () => this.catalog.models(providerId),
+			refreshCatalog: () => this.refreshCatalogInternal(true),
+			catalogStatus: () => (this.catalogRefreshing ? "Refreshing catalog…" : this.catalogStatusText),
 			commitModelDraft: () => this.commitModelDraft(),
 			discardModelDraft: () => this.discardModelDraft(),
 			isCurrentModel: (modelId) =>
@@ -680,6 +728,75 @@ export class ProviderEditorScreen implements Component, Focusable {
 		this.resetRightStack();
 		this.refresh();
 		return undefined;
+	}
+
+	// ------------------------------------------------------------------
+	// Catalog refresh
+	// ------------------------------------------------------------------
+
+	/**
+	 * Pull the provider's network catalog (or join the run already doing so; a
+	 * forced request queues behind a quiet one). Resolves with the model ids
+	 * that appeared; the snapshot and left column update in place.
+	 */
+	private refreshCatalogInternal(force: boolean): Promise<readonly string[]> {
+		if (this.disposed) return Promise.resolve([]);
+		if (this.catalogRun) {
+			if (this.catalogRun.force || !force) return this.catalogRun.promise;
+			return this.catalogRun.promise.then(() => this.refreshCatalogInternal(true));
+		}
+		const promise = this.runCatalogRefresh(force);
+		this.catalogRun = { force, promise };
+		void promise.finally(() => {
+			if (this.catalogRun?.promise === promise) this.catalogRun = undefined;
+		});
+		return promise;
+	}
+
+	private async runCatalogRefresh(force: boolean): Promise<readonly string[]> {
+		const { store, providerId } = this.options;
+		this.catalogRefreshing = true;
+		this.catalogStatusText = undefined;
+		this.refresh();
+		const before = new Set(this.catalog.ids(providerId));
+		try {
+			// The runtime reloads models.json on refresh; a failed save must land first.
+			await store.flush();
+			if (this.disposed) return [];
+			const saveError = store.getPendingError(providerId);
+			if (saveError) {
+				if (force) this.catalogStatusText = "Catalog not refreshed: unsaved changes failed to save.";
+				return [];
+			}
+			const outcome = await this.options.refresher.refreshCatalog(providerId, {
+				force,
+				signal: this.catalogAbort.signal,
+			});
+			if (this.disposed) return [];
+			if (!outcome.ok) {
+				if (force) this.catalogStatusText = `Catalog refresh failed: ${outcome.errors.join("; ")}`;
+				return [];
+			}
+			this.catalog.invalidate(providerId);
+			const appeared = this.catalog.ids(providerId).filter((id) => !before.has(id));
+			if (force && appeared.length === 0) this.catalogStatusText = "Catalog is up to date.";
+			this.syncFromStore();
+			if (appeared.length > 0) {
+				const shown = appeared.slice(0, 3).join(", ");
+				const more = appeared.length > 3 ? `, +${appeared.length - 3} more` : "";
+				this.options.notify(
+					`Catalog updated: ${appeared.length} new ${plural(appeared.length, "model")} — ${shown}${more}`,
+					"info",
+				);
+			}
+			return appeared;
+		} catch (error) {
+			if (force && !this.disposed) this.catalogStatusText = `Catalog refresh failed: ${formatError(error)}`;
+			return [];
+		} finally {
+			this.catalogRefreshing = false;
+			if (!this.disposed) this.refresh();
+		}
 	}
 
 	// ------------------------------------------------------------------

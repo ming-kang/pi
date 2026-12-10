@@ -1,6 +1,6 @@
 /** Owns edits and refresh tracking; model handles keep persistence out of panes. */
 import type { ModelsJsonModel, ModelsJsonModelOverride } from "../../core/model-config.ts";
-import { builtinModelFields, isBuiltinProviderId } from "./catalog.ts";
+import { builtinModelFields, type CatalogResolver, isBuiltinProviderId } from "./catalog.ts";
 import { effectiveModelSettings, hasProviderSettings } from "./configuration.ts";
 import { DELETE, getPath, isPlainObject, setPath } from "./json-fields.ts";
 import type { RefreshCoordinator } from "./refresh.ts";
@@ -51,15 +51,24 @@ export class ProviderEdits {
 	private readonly providerId: string;
 	private readonly refresher: RefreshCoordinator;
 	private readonly refresh: () => void;
+	/** Effective catalog lookup; absent means the bundled catalog only (tests, SDK). */
+	private readonly catalog: CatalogResolver | undefined;
 	renaming = false;
 	/** An edit went to the store since this editor opened. */
 	edited = false;
 
-	constructor(store: ModelsJsonStore, providerId: string, refresher: RefreshCoordinator, refresh: () => void) {
+	constructor(
+		store: ModelsJsonStore,
+		providerId: string,
+		refresher: RefreshCoordinator,
+		refresh: () => void,
+		catalog?: CatalogResolver,
+	) {
 		this.store = store;
 		this.providerId = providerId;
 		this.refresher = refresher;
 		this.refresh = refresh;
+		this.catalog = catalog;
 	}
 
 	private changed(): void {
@@ -118,7 +127,12 @@ export class ProviderEdits {
 		const id = (fields.id ?? "").trim();
 		if (!id) return "Model id is required.";
 		if (this.store.getModel(this.providerId, id)) return `Model "${id}" already exists.`;
-		const settings = effectiveModelSettings(this.providerId, this.store.getProvider(this.providerId), fields);
+		const settings = effectiveModelSettings(
+			this.providerId,
+			this.store.getProvider(this.providerId),
+			fields,
+			this.catalog,
+		);
 		if (!settings.api)
 			return "Cannot resolve an api — set one under Model-specific API or the provider's Authentication page.";
 		if (!settings.baseUrl)
@@ -163,13 +177,14 @@ export class ProviderEdits {
 	override(modelId: string): OverrideModelHandle {
 		const own = (): ModelsJsonModelOverride =>
 			this.store.getProvider(this.providerId)?.modelOverrides?.[modelId] ?? {};
-		// The catalog is static; one copy serves every render.
-		const catalog = builtinModelFields(this.providerId, modelId) ?? { id: modelId };
+		// The effective catalog carries remote-overlay models the bundled one lacks; one copy serves every render.
+		const catalogModel = this.catalog?.(this.providerId).find((model) => model.id === modelId);
+		const catalog = builtinModelFields(this.providerId, modelId, {}, catalogModel) ?? { id: modelId };
 		return {
 			kind: "override",
 			own,
 			base: () => catalog,
-			read: () => builtinModelFields(this.providerId, modelId, own()) ?? catalog,
+			read: () => builtinModelFields(this.providerId, modelId, own(), catalogModel) ?? catalog,
 			setField: (path, value) => {
 				this.store.batch(() => {
 					this.store.setProviderField(this.providerId, ["modelOverrides", modelId, ...path], value);

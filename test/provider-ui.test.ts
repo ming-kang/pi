@@ -8,6 +8,7 @@ import type { CredentialSummary } from "../src/core/credential-summary.ts";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import type { AuthStatus } from "../src/core/provider-composer.ts";
 import { connectionNote } from "../src/extensions/provider/base-url.ts";
+import { builtinCatalogIndex } from "../src/extensions/provider/catalog.ts";
 import { compatFieldsForApi } from "../src/extensions/provider/compat-fields.ts";
 import { ProviderEdits } from "../src/extensions/provider/editing.ts";
 import { RefreshCoordinator } from "../src/extensions/provider/refresh.ts";
@@ -77,10 +78,15 @@ afterEach(async () => {
 
 function runtimeStub() {
 	return {
-		refresh: vi.fn(async () => ({ aborted: false, errors: new Map<string, Error>() })),
+		refresh: vi.fn(async (_options?: { allowNetwork?: boolean; force?: boolean; providers?: readonly string[] }) => ({
+			aborted: false,
+			errors: new Map<string, Error>(),
+		})),
 		getError: () => undefined,
 		getAuth: async () => undefined,
 		getProviderAuthStatus: (): AuthStatus => ({ configured: false }),
+		getCatalogModels: vi.fn((_providerId: string) => [] as readonly Model<Api>[]),
+		getModels: vi.fn((_providerId?: string) => [] as readonly Model<Api>[]),
 		isUsingOAuth: (_providerId: string) => false,
 		describeCredential: vi.fn(async (_providerId: string): Promise<CredentialSummary | undefined> => undefined),
 		login: vi.fn(async (_providerId: string, _type: AuthType, _interaction: AuthInteraction) => ({
@@ -88,6 +94,23 @@ function runtimeStub() {
 			key: "",
 		})),
 		logout: vi.fn(async (_providerId: string) => {}),
+	};
+}
+
+/** A catalog model that exists only in the refreshed remote overlay, never in the bundled catalog. */
+function remoteCatalogModel(overrides: Partial<Model<Api>> = {}): Model<Api> {
+	return {
+		id: "deepseek-v5",
+		name: "DeepSeek V5",
+		api: "openai-completions",
+		provider: "deepseek",
+		baseUrl: "https://api.deepseek.com",
+		reasoning: true,
+		input: ["text", "image"],
+		cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 999000,
+		maxTokens: 64000,
+		...overrides,
 	};
 }
 
@@ -136,6 +159,10 @@ function hostFixture(): { host: EditorHost; model: ModelHandle } {
 		confirm: vi.fn(),
 		removeModel: vi.fn(),
 		openOverride: vi.fn(),
+		catalogIndex: () => builtinCatalogIndex(),
+		catalogModels: () => [],
+		refreshCatalog: vi.fn(async () => [] as readonly string[]),
+		catalogStatus: () => undefined,
 	};
 	const read = () => store.getModel("cpa", "k3") ?? {};
 	const model: ModelHandle = {
@@ -1263,6 +1290,20 @@ describe("provider refresh coordination", () => {
 		await coordinator.flush();
 		expect(runtime.refresh).toHaveBeenCalledTimes(2);
 	});
+
+	test("a catalog refresh pulls over the network without touching the edit ledger", async () => {
+		const runtime = runtimeStub();
+		const coordinator = new RefreshCoordinator(runtime);
+		const outcome = await coordinator.refreshCatalog("deepseek", { force: true });
+		expect(outcome.ok).toBe(true);
+		expect(runtime.refresh).toHaveBeenCalledWith(
+			expect.objectContaining({ allowNetwork: true, force: true, providers: ["deepseek"] }),
+		);
+		expect(coordinator.touchedProviders).toEqual([]);
+		const outline = await coordinator.refreshCatalog("deepseek");
+		expect(outline.ok).toBe(true);
+		expect(runtime.refresh.mock.calls.at(-1)?.[0]).not.toHaveProperty("force");
+	});
 });
 
 describe("built-in providers", () => {
@@ -1450,6 +1491,84 @@ describe("built-in providers", () => {
 		expect(page).toContain("maxTokens: 4096 · overridden");
 		expect(page).not.toContain("Built-in models / ");
 		screen.dispose();
+	});
+
+	test("a catalog model that only arrived via the refreshed overlay is listed and editable", async () => {
+		const runtime = runtimeStub();
+		runtime.getCatalogModels.mockImplementation((id: string) => (id === "deepseek" ? [remoteCatalogModel()] : []));
+		store.ensureProviderView("deepseek");
+		const { screen } = editor("deepseek", runtime);
+		expect(render(screen)).toContain("Built-in models · 1");
+		screen.handleInput("\x1b[B"); // Built-in models
+		screen.handleInput("\r");
+		const list = render(screen);
+		expect(list).toContain("deepseek-v5 · DeepSeek V5");
+		expect(list).toContain("· new");
+		expect(list).toContain("999k ctx");
+		expect(list).toContain("64k out");
+		screen.handleInput("\r"); // opens the overlay model's override page
+		const page = render(screen);
+		expect(page).toContain("Built-in models / DeepSeek V5");
+		expect(page).toContain("contextWindow: 999000");
+		screen.dispose();
+	});
+
+	test("the refresh key force-pulls the catalog and announces new models", async () => {
+		const runtime = runtimeStub();
+		let catalog: readonly Model<Api>[] = [];
+		runtime.getCatalogModels.mockImplementation(() => catalog);
+		store.ensureProviderView("deepseek");
+		const { screen, notify } = editor("deepseek", runtime);
+		// The quiet check on open finishes against the bundled catalog first.
+		await vi.waitFor(() => expect(runtime.refresh).toHaveBeenCalled());
+		runtime.refresh.mockClear();
+		screen.handleInput("\x1b[B"); // Built-in models
+		screen.handleInput("\r");
+		catalog = [remoteCatalogModel()];
+		screen.handleInput("\x1br"); // alt+r: refresh now
+		await vi.waitFor(() => expect(render(screen)).toContain("deepseek-v5"));
+		expect(runtime.refresh).toHaveBeenCalledWith(
+			expect.objectContaining({ allowNetwork: true, force: true, providers: ["deepseek"] }),
+		);
+		expect(notify).toHaveBeenCalledWith(expect.stringContaining("deepseek-v5"), "info");
+		expect(render(screen)).toContain("1 of 1 built-in models");
+		screen.dispose();
+	});
+
+	test("opening a built-in provider checks its catalog over the network without forcing", async () => {
+		const runtime = runtimeStub();
+		store.ensureProviderView("deepseek");
+		const { screen } = editor("deepseek", runtime);
+		await vi.waitFor(() =>
+			expect(runtime.refresh).toHaveBeenCalledWith(
+				expect.objectContaining({ allowNetwork: true, providers: ["deepseek"] }),
+			),
+		);
+		expect(runtime.refresh.mock.calls[0]?.[0]).not.toHaveProperty("force");
+		screen.dispose();
+	});
+
+	test("an override for a model outside the catalog gets a visible, resettable row", async () => {
+		store.setProviderField("deepseek", ["modelOverrides", "deepseek-gone", "name"], "Gone");
+		await store.flush();
+		const { screen } = editor("deepseek");
+		const page = render(screen);
+		expect(page).toContain("deepseek-gone");
+		expect(page).toContain("not in catalog");
+		screen.dispose();
+	});
+
+	test("the provider list shows runtime model counts", () => {
+		const done = vi.fn();
+		const list = new ProviderListScreen(tui, theme, keys, done, store, {
+			configured: ["deepseek"],
+			authNote: () => "API key",
+			modelCount: (id) => (id === "deepseek" ? 2 : 5),
+		});
+		list.focused = true;
+		const initial = stripAnsi(list.render(120).join("\n"));
+		expect(initial).toContain("deepseek · built-in · API key · 2 models");
+		expect(initial).toContain("cpa · 5 models");
 	});
 });
 

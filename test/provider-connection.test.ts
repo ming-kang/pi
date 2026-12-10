@@ -48,6 +48,7 @@ function fixture() {
 		getError: () => undefined,
 		getAuth: vi.fn(async (): Promise<AuthResult | undefined> => ({ auth: { apiKey: "fixture-key" } })),
 		getProviderAuthStatus: () => ({ configured: true }),
+		getCatalogModels: () => [],
 	};
 	const refresher = new RefreshCoordinator(runtime);
 	return {

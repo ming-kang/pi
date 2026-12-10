@@ -17,7 +17,7 @@ import {
 	type FieldChange,
 	matchBuiltinModels,
 } from "../catalog.ts";
-import { formatTokens, plural, truncate } from "../constants.ts";
+import { formatTokens, MAX_CANDIDATES, plural, truncate } from "../constants.ts";
 import { getPath } from "../json-fields.ts";
 import { jsonEquals } from "../store.ts";
 import { FilterListPane, moveSelection } from "./controls.ts";
@@ -29,7 +29,7 @@ import { renderInfoLine, renderPlainLine, type ScrollWindowInfo } from "./value-
  * only when it differs from the model's, since that is what makes a
  * candidate's thinking map and compat view-only.
  */
-function candidateNote(model: Model<Api>, effectiveApi: string | undefined): string {
+export function candidateNote(model: Model<Api>, effectiveApi: string | undefined): string {
 	return [
 		`${formatTokens(model.contextWindow)} ctx`,
 		`${formatTokens(model.maxTokens)} out`,
@@ -47,7 +47,8 @@ export class BuiltinCandidatesPane extends FilterListPane<CatalogMatch> {
 		super(host, {
 			crumb: "Use built-in data",
 			initialQuery: model.read().id ?? "",
-			items: (query) => matchBuiltinModels(query, host.effectiveApi(model.read())),
+			items: (query) =>
+				matchBuiltinModels(query, host.effectiveApi(model.read()), MAX_CANDIDATES, host.catalogIndex()),
 			renderItem: (match, { active, focused, width }) => {
 				const { providerId, model: ref } = match.entry;
 				return renderPlainLine(host.theme, `${providerId} / ${ref.id}`, {

@@ -9,7 +9,7 @@ import "../keybindings.ts";
 import type { ModelsJsonModel } from "../../../core/model-config.ts";
 import { keyHint, rawKeyHint } from "../../../modes/interactive/components/keybinding-hints.ts";
 import { matchBuiltinModels } from "../catalog.ts";
-import { formatTokens, plural, truncate } from "../constants.ts";
+import { formatTokens, MAX_CANDIDATES, plural, truncate } from "../constants.ts";
 import { DELETE } from "../store.ts";
 import { AdvancedPane, advancedNote, MODEL_ADVANCED_FIELDS } from "./advanced.ts";
 import { BuiltinCandidatesPane } from "./builtin-data.ts";
@@ -221,7 +221,10 @@ export class ModelFieldsPane implements EditorPane {
 			}
 			case "builtin": {
 				const id = current.id;
-				const count = id ? matchBuiltinModels(id, this.host.effectiveApi(current)).length : 0;
+				const count = id
+					? matchBuiltinModels(id, this.host.effectiveApi(current), MAX_CANDIDATES, this.host.catalogIndex())
+							.length
+					: 0;
 				return renderKeyValueLine(theme, {
 					valueText: "Use built-in data",
 					active,

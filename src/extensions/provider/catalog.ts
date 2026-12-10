@@ -39,6 +39,67 @@ export function isBuiltinProviderId(providerId: string): providerId is BuiltinPr
 	return (getBuiltinProviders() as readonly string[]).includes(providerId);
 }
 
+/** Runtime catalog lookup for a provider: the effective chat models before user composition. */
+export type CatalogResolver = (providerId: string) => readonly Model<Api>[];
+
+/**
+ * Effective catalogs as the runtime sees them: bundled models merged with the
+ * refreshed remote overlay (or a personalized replacement), before models.json
+ * composition. The bundled catalog stands in when the runtime has none yet
+ * (e.g. radius before its first refresh), and callers re-read after a refresh
+ * via invalidate(), so the editor never lags the /model selector.
+ */
+export class EffectiveCatalog {
+	private readonly cache = new Map<string, readonly Model<Api>[]>();
+	private indexCache: readonly CatalogEntry[] | undefined;
+	private readonly resolve: CatalogResolver;
+
+	constructor(resolve: CatalogResolver) {
+		this.resolve = resolve;
+	}
+
+	models(providerId: string): readonly Model<Api>[] {
+		if (!isBuiltinProviderId(providerId)) return [];
+		const hit = this.cache.get(providerId);
+		if (hit) return hit;
+		const resolved = this.resolve(providerId);
+		const models = resolved.length > 0 ? resolved : getBuiltinModels(providerId);
+		this.cache.set(providerId, models);
+		return models;
+	}
+
+	model(providerId: string, modelId: string): Model<Api> | undefined {
+		return this.models(providerId).find((model) => model.id === modelId);
+	}
+
+	ids(providerId: string): readonly string[] {
+		return this.models(providerId).map((model) => model.id);
+	}
+
+	/** Every built-in provider's effective catalog, for cross-provider matching. */
+	index(): readonly CatalogEntry[] {
+		if (!this.indexCache) {
+			const entries: CatalogEntry[] = [];
+			for (const providerId of builtinProviderIds()) {
+				for (const model of this.models(providerId)) entries.push({ providerId, model });
+			}
+			this.indexCache = entries;
+		}
+		return this.indexCache;
+	}
+
+	invalidate(providerId?: string): void {
+		if (providerId === undefined) this.cache.clear();
+		else this.cache.delete(providerId);
+		this.indexCache = undefined;
+	}
+}
+
+/** True when the model ships in the bundled catalog (vs arriving via the remote overlay). */
+export function hasBundledModel(providerId: string, modelId: string): boolean {
+	return isBuiltinProviderId(providerId) && getBuiltinModels(providerId).some((model) => model.id === modelId);
+}
+
 /**
  * Builtin fallback api/baseUrl for a custom model, mirroring the runtime's
  * findModelDefaults order: same id, then same api, then any openai-completions
@@ -48,16 +109,16 @@ export function builtinDefaults(
 	providerId: string,
 	modelId?: string,
 	api?: string,
+	models?: readonly Model<Api>[],
 ): { api?: string; baseUrl?: string } {
-	if (!isBuiltinProviderId(providerId)) return {};
-	const models = getBuiltinModels(providerId);
-	if (models.length === 0) return {};
+	const resolved = models ?? (isBuiltinProviderId(providerId) ? getBuiltinModels(providerId) : []);
+	if (resolved.length === 0) return {};
 	const found =
-		(modelId ? models.find((model) => model.id === modelId) : undefined) ??
-		(api ? models.find((model) => model.api === api) : undefined) ??
-		models.find((model) => model.api === "openai-completions") ??
-		models[0];
-	return { api: found.api, baseUrl: found.baseUrl };
+		(modelId ? resolved.find((model) => model.id === modelId) : undefined) ??
+		(api ? resolved.find((model) => model.api === api) : undefined) ??
+		resolved.find((model) => model.api === "openai-completions") ??
+		resolved[0];
+	return { api: found!.api, baseUrl: found!.baseUrl };
 }
 
 /** Case-insensitive, separator-tolerant comparison key; keeps version/date/thinking variants. */
@@ -88,10 +149,14 @@ function sortTier(matches: CatalogMatch[], preferredApi: string | undefined): Ca
 }
 
 /** Grouped reference candidates for a query id; at most `max` entries, best first. */
-export function matchBuiltinModels(query: string, preferredApi?: string, max: number = MAX_CANDIDATES): CatalogMatch[] {
+export function matchBuiltinModels(
+	query: string,
+	preferredApi?: string,
+	max: number = MAX_CANDIDATES,
+	index: readonly CatalogEntry[] = builtinCatalogIndex(),
+): CatalogMatch[] {
 	const trimmed = query.trim();
 	if (!trimmed) return [];
-	const index = builtinCatalogIndex();
 	const normalizedQuery = normalizeId(trimmed);
 	const exact: CatalogMatch[] = [];
 	const normalized: CatalogMatch[] = [];
@@ -295,16 +360,21 @@ export function builtinModelIds(providerId: string): string[] {
 
 /**
  * The catalog model as models.json fields, optionally with a `modelOverrides`
- * entry applied through the runtime's own merge. Undefined when the id is not
- * in the provider's catalog.
+ * entry applied through the runtime's own merge. `catalogModel` supplies the
+ * effective runtime catalog entry when the model is not in the bundled one
+ * (it arrived via the remote overlay). Undefined when neither knows the id.
  */
 export function builtinModelFields(
 	providerId: string,
 	modelId: string,
 	override: ModelsJsonModelOverride = {},
+	catalogModel?: Model<Api>,
 ): ModelsJsonModel | undefined {
-	if (!isBuiltinProviderId(providerId)) return undefined;
-	const catalog = getBuiltinModels(providerId).find((entry) => entry.id === modelId);
+	const catalog =
+		catalogModel ??
+		(isBuiltinProviderId(providerId)
+			? getBuiltinModels(providerId).find((entry) => entry.id === modelId)
+			: undefined);
 	if (!catalog) return undefined;
 	const model = applyModelOverride(catalog, override);
 	return structuredClone({

@@ -495,9 +495,10 @@
 			],
 			"tests": [
 				"test/provider-compat-fields.test.ts",
-				"test/model-registry.test.ts"
+				"test/model-registry.test.ts",
+				"test/provider-ui.test.ts"
 			],
-			"watch": "Upstream ModelRuntime exposes the models.json path it loads."
+			"watch": "Upstream ModelRuntime exposes the models.json path it loads and the uncomposed built-in catalog models."
 		},
 		{
 			"id": "provider-override-preview",

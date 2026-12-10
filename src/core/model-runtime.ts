@@ -452,6 +452,16 @@ export class ModelRuntime implements Models {
 		return this.models.getProvider(providerId);
 	}
 
+	/**
+	 * Chat models of the uncomposed built-in provider: the bundled catalog with
+	 * any refreshed remote/personalized overlay merged in, before models.json
+	 * models and modelOverrides are composed on top. Empty for other providers.
+	 */
+	getCatalogModels(providerId: string): readonly Model<Api>[] {
+		const provider = this.nativeExtensionProviders.get(providerId) ?? this.defaultBuiltins.get(providerId);
+		return provider?.getModels() ?? [];
+	}
+
 	getModels(providerId?: string): readonly Model<Api>[] {
 		return this.models.getModels(providerId);
 	}

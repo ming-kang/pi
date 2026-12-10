@@ -37,22 +37,45 @@ export class RefreshCoordinator {
 
 	/** Offline-scoped refresh of a single provider (fetch prep / post-import). */
 	async refreshNow(providerId: string, signal?: AbortSignal): Promise<RefreshOutcome> {
-		return this.run([providerId], signal);
+		return this.run([providerId], { allowNetwork: false, signal });
+	}
+
+	/**
+	 * Network catalog refresh of a single provider (the pi.dev overlay), bypassing
+	 * the freshness window when `force` is set. Independent of the edit ledger:
+	 * it never marks providers touched, so closing the editor does not redo it.
+	 */
+	async refreshCatalog(
+		providerId: string,
+		options: { force?: boolean; signal?: AbortSignal } = {},
+	): Promise<RefreshOutcome> {
+		return this.run([providerId], { allowNetwork: true, force: options.force, signal: options.signal });
 	}
 
 	/** Refresh everything touched, including deleted provider ids. */
 	async flush(signal?: AbortSignal): Promise<RefreshOutcome> {
 		const providers = [...this.pending.keys()];
 		if (providers.length === 0) return { ok: true, errors: [] };
-		return this.run(providers, signal);
+		return this.run(providers, { allowNetwork: false, signal });
 	}
 
-	private async run(providers: readonly string[], signal?: AbortSignal): Promise<RefreshOutcome> {
+	private async run(
+		providers: readonly string[],
+		options: { allowNetwork: boolean; force?: boolean; signal?: AbortSignal },
+	): Promise<RefreshOutcome> {
 		const revisions = new Map(providers.map((id) => [id, this.pending.get(id)]));
-		const combined = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(REFRESH_TIMEOUT_MS)]);
+		const combined = AbortSignal.any([
+			...(options.signal ? [options.signal] : []),
+			AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+		]);
 		const errors: string[] = [];
 		try {
-			const result = await this.runtime.refresh({ allowNetwork: false, providers, signal: combined });
+			const result = await this.runtime.refresh({
+				allowNetwork: options.allowNetwork,
+				providers,
+				...(options.force ? { force: true } : {}),
+				signal: combined,
+			});
 			for (const [providerId, error] of result.errors) {
 				errors.push(`${providerId}: ${formatError(error)}`);
 			}

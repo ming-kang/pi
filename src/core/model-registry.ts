@@ -130,6 +130,11 @@ export class ModelRegistry {
 		return this.runtime.getProvider(provider);
 	}
 
+	/** Uncomposed built-in catalog models (remote overlay applied, user overrides not). */
+	getCatalogModels(provider: string): readonly Model<Api>[] {
+		return this.runtime.getCatalogModels(provider);
+	}
+
 	/** Stream through the configured provider with request-time authentication. */
 	stream<TApi extends Api>(
 		model: Model<TApi>,

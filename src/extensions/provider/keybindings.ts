@@ -7,6 +7,7 @@ declare module "@earendil-works/pi-tui" {
 		"app.provider.switchPaneRight": true;
 		"app.provider.removeEntry": true;
 		"app.provider.checkAll": true;
+		"app.provider.refreshCatalog": true;
 	}
 }
 
@@ -21,5 +22,9 @@ registerKeybindings({
 	"app.provider.checkAll": {
 		defaultKeys: "ctrl+a",
 		description: "/provider: check or uncheck every listed model in Fetch models",
+	},
+	"app.provider.refreshCatalog": {
+		defaultKeys: "alt+r",
+		description: "/provider: refresh the built-in model catalog from the network now",
 	},
 });

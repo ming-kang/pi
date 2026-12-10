@@ -36,6 +36,8 @@ export interface ProviderListContext {
 	readonly configured: readonly string[];
 	/** Short credential source for a built-in, e.g. "API key", "OAuth", "env DEEPSEEK_API_KEY". */
 	authNote(providerId: string): string | undefined;
+	/** Runtime model count for a provider (effective catalog plus configured models), when known. */
+	modelCount?(providerId: string): number | undefined;
 }
 
 type Row = { kind: "add" } | { kind: "provider"; id: string; unconfigured?: boolean } | { kind: "more"; count: number };
@@ -122,20 +124,23 @@ export class ProviderListScreen implements Component, Focusable {
 		return rows;
 	}
 
-	/** Custom providers stay bare; built-ins say how they authenticate. */
+	/** Custom providers stay bare apart from counts; built-ins say how they authenticate. */
 	private note(row: Extract<Row, { kind: "provider" }>): string | undefined {
 		const id = row.id;
 		const parts: string[] = [];
+		const count = this.context.modelCount?.(id) ?? (this.mode === "more" ? builtinModelIds(id).length : undefined);
 		if (this.mode === "more") {
-			const count = builtinModelIds(id).length;
-			parts.push(`${count} ${plural(count, "model")}`);
+			if (count !== undefined) parts.push(`${count} ${plural(count, "model")}`);
 		} else if (row.unconfigured) {
 			parts.push("built-in", "not configured");
-		} else if (isBuiltinProviderId(id)) {
-			parts.push("built-in");
-			const auth = this.context.authNote(id);
-			if (auth) parts.push(auth);
-			if (this.store.getProviderIds().includes(id)) parts.push("customized");
+		} else {
+			if (isBuiltinProviderId(id)) {
+				parts.push("built-in");
+				const auth = this.context.authNote(id);
+				if (auth) parts.push(auth);
+				if (this.store.getProviderIds().includes(id)) parts.push("customized");
+			}
+			if (count !== undefined) parts.push(`${count} ${plural(count, "model")}`);
 		}
 		return parts.length > 0 ? `· ${parts.join(" · ")}` : undefined;
 	}

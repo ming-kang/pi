@@ -2,6 +2,7 @@
 
 import type { ModelRuntime } from "../../core/model-runtime.ts";
 import { raceWithAbortSignal } from "../../utils/abort.ts";
+import type { CatalogResolver } from "./catalog.ts";
 import { effectiveModelSettings } from "./configuration.ts";
 import { formatError, PROBE_LIMITS } from "./constants.ts";
 import type { ProviderEdits } from "./editing.ts";
@@ -13,7 +14,12 @@ export interface ProviderConnectionOptions {
 	store: ModelsJsonStore;
 	refresher: RefreshCoordinator;
 	providerId: string;
-	runtime: Pick<ModelRuntime, "getAuth" | "getProviderAuthStatus">;
+	runtime: Pick<ModelRuntime, "getAuth" | "getProviderAuthStatus" | "getCatalogModels">;
+}
+
+/** Built-in api/baseUrl fallbacks resolve against the effective runtime catalog. */
+function catalogResolver(options: ProviderConnectionOptions): CatalogResolver {
+	return (providerId) => options.runtime.getCatalogModels?.(providerId) ?? [];
 }
 
 export async function fetchProviderModels(
@@ -27,7 +33,7 @@ export async function fetchProviderModels(
 		const unsaved = store.getPendingError(providerId);
 		if (unsaved) return { ok: false, error: `Save the provider changes before fetching: ${unsaved}` };
 		const provider = store.getProvider(providerId);
-		const settings = effectiveModelSettings(providerId, provider);
+		const settings = effectiveModelSettings(providerId, provider, {}, catalogResolver(options));
 		if (!settings.baseUrl) return { ok: false, error: "Set a baseUrl under Authentication first." };
 		const sync = await refresher.refreshNow(providerId, deadline);
 		deadline.throwIfAborted();
@@ -72,7 +78,7 @@ export async function importProviderModels(
 	await raceWithAbortSignal(store.flush(), signal);
 	const unsaved = store.getPendingError(providerId);
 	if (unsaved) return unsaved;
-	const settings = effectiveModelSettings(providerId, store.getProvider(providerId));
+	const settings = effectiveModelSettings(providerId, store.getProvider(providerId), {}, catalogResolver(options));
 	if (!settings.api || !settings.baseUrl)
 		return "Set baseUrl and API Type under Authentication before importing models.";
 	const existing = new Set(store.getModels(providerId).map((model) => model.id));

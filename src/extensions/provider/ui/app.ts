@@ -20,7 +20,8 @@ import { ProviderTuiSession } from "./session.ts";
 
 export interface ProviderAppOptions {
 	store: ModelsJsonStore;
-	runtime: CredentialRuntime & Pick<ModelRuntime, "refresh" | "getError" | "getAuth">;
+	runtime: CredentialRuntime &
+		Pick<ModelRuntime, "refresh" | "getError" | "getAuth" | "getCatalogModels" | "getModels">;
 	registry: Pick<ModelRegistry, "find">;
 	getCurrentModel(): { provider: string; id: string } | undefined;
 	setModel(model: Model<Api>): Promise<boolean>;
@@ -109,7 +110,11 @@ export function createProviderApp(
 		const configured = builtinProviderIds().filter(
 			(id) => stored.has(id) || runtime.getProviderAuthStatus(id).configured,
 		);
-		return { configured, authNote: (id) => credentialSource(runtime, id) };
+		return {
+			configured,
+			authNote: (id) => credentialSource(runtime, id),
+			modelCount: (id) => runtime.getModels(id).length,
+		};
 	}
 
 	function openProvider(providerId: string): void {

@@ -1,8 +1,10 @@
 /** Pane contract for the /provider two-pane editor's right column. */
 
+import type { Api, Model } from "@earendil-works/pi-ai";
 import type { KeybindingsManager } from "../../../core/keybindings.ts";
 import type { ModelsJsonModel } from "../../../core/model-config.ts";
 import type { Theme } from "../../../modes/interactive/theme/theme.ts";
+import type { CatalogEntry } from "../catalog.ts";
 import type { ProviderEdits, ProviderView } from "../editing.ts";
 import type { ProbeModel, ProbeResult } from "../probe.ts";
 import type { ScrollWindowInfo, WindowLinesSource } from "./value-row.ts";
@@ -55,6 +57,8 @@ export interface ProviderPaneHost extends PaneHost {
 	/** Effective api/baseUrl after provider-level and builtin-overlay fallbacks. */
 	effectiveApi(model?: Partial<ModelsJsonModel>): string | undefined;
 	effectiveBaseUrl(model?: Partial<ModelsJsonModel>): string | undefined;
+	/** Cross-provider effective catalog index for built-in data matching. */
+	catalogIndex(): readonly CatalogEntry[];
 }
 
 /** The model fields pane, which also changes the left column's model rows. */
@@ -85,6 +89,12 @@ export interface BuiltinModelsHost extends PaneHost {
 	readonly providerId: string;
 	/** Push the catalog model's page, which edits its modelOverrides entry, over this list. */
 	openOverride(modelId: string): void;
+	/** Effective catalog models (bundled plus refreshed remote overlay), read live. */
+	catalogModels(): readonly Model<Api>[];
+	/** Force-refresh the catalog over the network; resolves with ids that appeared. */
+	refreshCatalog(): Promise<readonly string[]>;
+	/** Pinned catalog status line (refreshing / outcome), or undefined when quiet. */
+	catalogStatus(): string | undefined;
 }
 
 /** Everything the editor screen provides. Each pane declares only the part it uses. */

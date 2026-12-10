@@ -1,7 +1,7 @@
 /** Provider defaults and draft completeness shared by the editor and persistence layer. */
 
 import type { ModelsJsonModel, ModelsJsonProvider } from "../../core/model-config.ts";
-import { builtinDefaults, isBuiltinProviderId } from "./catalog.ts";
+import { builtinDefaults, type CatalogResolver, isBuiltinProviderId } from "./catalog.ts";
 
 /**
  * Whether a provider entry is worth writing to models.json. Any key on a
@@ -27,8 +27,9 @@ export function effectiveModelSettings(
 	providerId: string,
 	provider: ModelsJsonProvider | undefined,
 	model: Partial<ModelsJsonModel> = {},
+	catalog?: CatalogResolver,
 ): { api?: string; baseUrl?: string } {
-	const fallback = builtinDefaults(providerId, model.id, model.api ?? provider?.api);
+	const fallback = builtinDefaults(providerId, model.id, model.api ?? provider?.api, catalog?.(providerId));
 	return {
 		api: model.api ?? provider?.api ?? fallback.api,
 		baseUrl: model.baseUrl ?? provider?.baseUrl ?? fallback.baseUrl,

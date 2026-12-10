@@ -130,6 +130,8 @@ export interface FilterListOptions<T> {
 	footer?(items: readonly T[]): readonly string[];
 	readonly confirmVerb: string;
 	readonly searchVerb?: string;
+	/** Extra pane-level keys handled before navigation/search; true when consumed. */
+	onKey?(data: string): boolean;
 	onConfirm(item: T): void;
 }
 
@@ -181,6 +183,7 @@ export class FilterListPane<T> implements EditorPane {
 
 	handleInput(data: string): void {
 		const kb = this.host.keybindings;
+		if (this.options.onKey?.(data)) return;
 		const entries = this.options.items(this.search.value);
 		const next = moveSelection(kb, data, this.index, entries.length);
 		if (next !== undefined) {

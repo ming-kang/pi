@@ -729,6 +729,28 @@ describe("ModelRegistry", () => {
 			expect(opus?.name).not.toBe("Custom Sonnet Name");
 		});
 
+		test("catalog models stay at pre-override values while the registry applies overrides", async () => {
+			writeRawModelsJson({
+				anthropic: {
+					modelOverrides: {
+						"claude-fable-5": { name: "Custom Fable", contextWindow: 12345 },
+					},
+				},
+			});
+
+			const registry = await createModelRegistry(authStorage, modelsJsonPath);
+			// The composed runtime model carries the user's override...
+			expect(registry.find("anthropic", "claude-fable-5")?.name).toBe("Custom Fable");
+			expect(registry.find("anthropic", "claude-fable-5")?.contextWindow).toBe(12345);
+			// ...while the uncomposed catalog keeps the shipped values the editor edits against.
+			const catalog = registry.getCatalogModels("anthropic");
+			const fable = catalog.find((m) => m.id === "claude-fable-5");
+			expect(fable).toBeDefined();
+			expect(fable?.name).not.toBe("Custom Fable");
+			expect(fable?.contextWindow).not.toBe(12345);
+			expect(registry.getCatalogModels("definitely-not-a-provider")).toEqual([]);
+		});
+
 		test("Anthropic model override replaces allowed fallback metadata", async () => {
 			const allowedFallbackModels = [
 				{
