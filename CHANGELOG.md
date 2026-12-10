@@ -21,6 +21,7 @@ This file records `@astralyn/pi` releases beginning with the first Fork-owned re
 
 ### Fixed
 
+- Updated `minimatch` to `11.0.10` for GHSA-3924-r96c-gp9w, and the development-only nested `cross-spawn` copy to `6.0.10` for GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, and GHSA-w3gc-668g-rf8f.
 - Adopted upstream v1.9.0 fixes:
   - Codemode namespace-filtered `searchTools()` no longer ranks every tool in a namespace merely because the namespace text matched.
   - MCP `direct` tools whose parameter names providers reject (such as `$vectorSearch`) are reached through codemode instead of making every request fail, and `/mcp` explains the problem.

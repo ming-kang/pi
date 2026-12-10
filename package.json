@@ -74,7 +74,7 @@
 		"jiti": "2.7.0",
 		"jsonc-parser": "3.3.1",
 		"lovely-mermaid": "0.3.3",
-		"minimatch": "11.0.9",
+		"minimatch": "11.0.10",
 		"proper-lockfile": "4.1.2",
 		"quickjs-wasi": "3.6.2",
 		"semver": "7.8.5",
