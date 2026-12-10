@@ -403,6 +403,10 @@
       "$ref": "#/$defs/KeybindingValue",
       "description": "/provider: check or uncheck every listed model in Fetch models"
     },
+    "app.provider.refreshCatalog": {
+      "$ref": "#/$defs/KeybindingValue",
+      "description": "/provider: refresh the built-in model catalog from the network now"
+    },
     "app.tasks.detach": {
       "$ref": "#/$defs/KeybindingValue",
       "description": "Move foreground tasks to the background"
