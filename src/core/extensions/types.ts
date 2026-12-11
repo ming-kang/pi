@@ -112,7 +112,11 @@ import type {
 } from "./distribution-api.ts";
 
 export type { ExecOptions, ExecResult } from "../exec.ts";
-export type { BuildSystemPromptOptions, NormalizedBuildSystemPromptOptions } from "../system-prompt.ts";
+export type {
+	BuildSystemPromptOptions,
+	NormalizedBuildSystemPromptOptions,
+	SystemPromptModel,
+} from "../system-prompt.ts";
 export type {
 	ContextSnapshot,
 	EditorHost,

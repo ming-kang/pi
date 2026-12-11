@@ -4,6 +4,26 @@ This file records `@astralyn/pi` releases beginning with the first Fork-owned re
 
 ## [Unreleased]
 
+### Added
+
+- Adopted upstream v1.9.1:
+  - **Radius memberships**: Radius extends Pi, starting with Inference. Read the [Radius announcement](https://earendil.com/posts/radius/).
+
+### Changed
+
+- Adopted upstream v1.9.1:
+  - The system prompt now names the model it is sent to in a `model` section, which follows model switches. Without it, Qwen4 35B A3B skipped reasoning on about half of its agent turns.
+  - Radius now defaults to `deepseek-v4.1-flash`; the `balanced` virtual model was retired.
+
+### Fixed
+
+- Adopted upstream v1.9.1 fixes:
+  - The exported session header (`/export`, `/share`, `--export`) now counts the same token and cost usage as `/session`: tool results, cache warming, compactions and branch summaries, not only assistant replies.
+  - Resizing and redrawing long transcripts no longer repeatedly falls back to `Intl.Segmenter` to measure framed lines and other non-ASCII text.
+  - `pi update` on Bun global installs preserves a launcher edited to run Pi on Bun (`#!/usr/bin/env bun`) instead of resetting it to Node.
+  - Pi no longer hangs on exit, `/reload`, or disabling an MCP server when a stdio server's launcher exits and leaves a process holding its output open; closing now gives up after about 2.5 seconds.
+  - MCP servers started through a wrapper (`cmd /c x.bat`, `npx`) and their child processes no longer remain running on Windows when Pi exits without closing them, for example after a crash or repeated SIGTERM during shutdown.
+
 ## [1.9.0] - 2026-12-10
 
 ### Added

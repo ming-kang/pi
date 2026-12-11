@@ -202,6 +202,7 @@ export type {
 	SetLabelHandler,
 	SetModelHandler,
 	SetThinkingLevelHandler,
+	SystemPromptModel,
 	TaskLifecycleExtensionEvent,
 	TerminalInputHandler,
 	ThinkingLevelSelectEvent,
