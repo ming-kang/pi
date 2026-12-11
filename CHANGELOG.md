@@ -4,6 +4,8 @@ This file records `@astralyn/pi` releases beginning with the first Fork-owned re
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-11
+
 ### Added
 
 - Adopted upstream v1.9.1:
