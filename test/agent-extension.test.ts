@@ -12,6 +12,7 @@ import { projectForModel } from "../src/core/tasks/presentation.ts";
 import { TaskRuntime } from "../src/core/tasks/runtime.ts";
 import agentExtension, { createAgentTool } from "../src/extensions/agent/index.ts";
 import { resolveResume } from "../src/extensions/agent/resume.ts";
+import { createWorkerSession } from "../src/extensions/agent/worker-session.ts";
 import tasksExtension from "../src/extensions/tasks/index.ts";
 import { createHarness, getMessageText, type Harness } from "./suite/harness.ts";
 import { settleTask } from "./tasks-settle.ts";
@@ -272,6 +273,17 @@ describe("Agent delegation", () => {
 		const result = await runAgent("empty-final");
 		expect(result.details).toMatchObject({ state: "failed", error: "Agent ended without a complete report." });
 		expect(getMessageText(result)).toContain("Error: Agent ended without a complete report.");
+	});
+
+	it("fails a length-stopped Agent with a specific error and preserves its partial report", async () => {
+		harness = await createHarness({ settings: { compaction: { enabled: false } } });
+		harness.setResponses([fauxAssistantMessage("Partial findings before truncation", { stopReason: "length" })]);
+		const result = await runAgent("length-final");
+		expect(result.details).toMatchObject({ state: "failed", error: "Agent output hit the length limit." });
+		const text = getMessageText(result);
+		expect(text).toContain("Partial findings before truncation");
+		expect(text).toContain("Error: Agent output hit the length limit.");
+		expect(harness.session.tasks.list()[0]!.status).toBe("failed");
 	});
 
 	it("honors declined project trust without dropping repository instructions", async () => {
@@ -1117,6 +1129,66 @@ describe("Agent resume", () => {
 		} finally {
 			fakeTasks.close();
 		}
+	});
+
+	it("carries the validated snapshot so resuming does not re-read the source transcript", async () => {
+		harness = await createSavedHarness();
+		harness.setResponses([fauxAssistantMessage("Seed report for snapshot")]);
+		const seed = await runAgentCall("snapshot-seed", { prompt: "Seed the source transcript" });
+		const seedId = seed.details!.taskId;
+		const artifactDir = harness.sessionManager.getArtifactDir()!;
+		const resolved = await resolveResume({
+			input: seedId,
+			tasks: harness.session.tasks,
+			sessionArtifactDir: artifactDir,
+			hasParentSession: false,
+		});
+		expect(resolved.snapshot).toBeDefined();
+		expect(JSON.stringify(resolved.snapshot.entries)).toContain("Seed report for snapshot");
+		// The source is immutable input to the preflight; deleting it proves the fork below
+		// is built from the snapshot rather than a second read of the same file.
+		rmSync(resolved.transcriptPath);
+		const forkTaskId = "agent-snapshot-fork";
+		const worker = await createWorkerSession({
+			taskId: forkTaskId,
+			cwd: harness.tempDir,
+			model: harness.models[0]!,
+			thinkingLevel: "off",
+			modelRuntime: harness.session.modelRuntime,
+			projectTrusted: false,
+			systemPrompt: (base) => base ?? "",
+			tools: ["read", "bash", "edit", "write"],
+			sessionArtifactDir: artifactDir,
+			parentSession: harness.sessionManager.getSessionFile(),
+			resumeFrom: resolved.transcriptPath,
+			resumeSnapshot: resolved.snapshot,
+		});
+		try {
+			expect(worker.forked).toBe(true);
+			expect(readFileSync(join(artifactDir, "agents", forkTaskId, "transcript.jsonl"), "utf8")).toContain(
+				"Seed report for snapshot",
+			);
+		} finally {
+			worker.dispose();
+		}
+	});
+
+	it("aborts the resume preflight read when the caller signal is already aborted", async () => {
+		harness = await createSavedHarness();
+		harness.setResponses([fauxAssistantMessage("Seed report for abort")]);
+		const seed = await runAgentCall("abort-seed", { prompt: "Seed the source transcript" });
+		const seedId = seed.details!.taskId;
+		const controller = new AbortController();
+		controller.abort(new Error("resume caller cancelled"));
+		await expect(
+			resolveResume({
+				input: seedId,
+				tasks: harness.session.tasks,
+				sessionArtifactDir: harness.sessionManager.getArtifactDir()!,
+				hasParentSession: false,
+				signal: controller.signal,
+			}),
+		).rejects.toThrow("resume caller cancelled");
 	});
 
 	it("rejects running/queued Agents, waits for stopping Agents, handles post-eviction prefix overlap, and honors parent abort", async () => {

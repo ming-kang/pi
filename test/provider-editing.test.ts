@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Api, Model } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { builtinModelFields, builtinModelIds } from "../src/extensions/provider/catalog.ts";
 import { ProviderEdits } from "../src/extensions/provider/editing.ts";
@@ -92,6 +93,41 @@ test("batch edits and provider deletion both participate in runtime refresh", as
 	await store.flush();
 	expect(store.getProvider("custom")).toBeUndefined();
 	expect(refresher.touchedProviders).toEqual(["custom"]);
+});
+
+test("an open override handle follows catalog refreshes in base() and read()", async () => {
+	const catalogModel = (contextWindow: number, maxTokens: number, name: string): Model<Api> => ({
+		id: "refreshed-model",
+		name,
+		api: "openai-completions",
+		provider: "deepseek",
+		baseUrl: "https://api.deepseek.com",
+		reasoning: true,
+		input: ["text"],
+		cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
+		contextWindow,
+		maxTokens,
+	});
+	let catalog: readonly Model<Api>[] = [catalogModel(111000, 11000, "Before refresh")];
+	const builtin = new ProviderEdits(store, "deepseek", refresher, vi.fn(), () => catalog);
+	const model = builtin.override("refreshed-model");
+	expect(model.base()).toMatchObject({ name: "Before refresh", contextWindow: 111000, maxTokens: 11000 });
+	expect(model.read()).toMatchObject({ name: "Before refresh", contextWindow: 111000 });
+	// Within one catalog generation the base is not re-derived on every call.
+	const firstBase = model.base();
+	expect(model.base()).toBe(firstBase);
+
+	model.setField(["maxTokens"], 4096);
+	catalog = [catalogModel(222000, 22000, "After refresh")];
+	// The refreshed defaults show through, while the model's own override still wins.
+	expect(model.base()).not.toBe(firstBase);
+	expect(model.base()).toMatchObject({ name: "After refresh", contextWindow: 222000, maxTokens: 22000 });
+	expect(model.read()).toMatchObject({ name: "After refresh", contextWindow: 222000, maxTokens: 4096 });
+
+	model.reset();
+	await store.flush();
+	expect(model.own()).toEqual({});
+	expect(model.read()).toMatchObject({ name: "After refresh", contextWindow: 222000, maxTokens: 22000 });
 });
 
 test("built-in model overrides write only the changed fields and prune themselves away", async () => {

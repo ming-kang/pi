@@ -1,4 +1,5 @@
 /** Owns edits and refresh tracking; model handles keep persistence out of panes. */
+import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ModelsJsonModel, ModelsJsonModelOverride } from "../../core/model-config.ts";
 import { builtinModelFields, type CatalogResolver, isBuiltinProviderId } from "./catalog.ts";
 import { effectiveModelSettings, hasProviderSettings } from "./configuration.ts";
@@ -177,14 +178,36 @@ export class ProviderEdits {
 	override(modelId: string): OverrideModelHandle {
 		const own = (): ModelsJsonModelOverride =>
 			this.store.getProvider(this.providerId)?.modelOverrides?.[modelId] ?? {};
-		// The effective catalog carries remote-overlay models the bundled one lacks; one copy serves every render.
-		const catalogModel = this.catalog?.(this.providerId).find((model) => model.id === modelId);
-		const catalog = builtinModelFields(this.providerId, modelId, {}, catalogModel) ?? { id: modelId };
+		// Resolve through the catalog on every read so a pane opened before a
+		// refresh follows the new generation; the derived base is cached until
+		// the catalog list itself changes (EffectiveCatalog caches that list).
+		let cached:
+			| {
+					models: readonly Model<Api>[] | undefined;
+					catalogModel: Model<Api> | undefined;
+					base: Partial<ModelsJsonModel>;
+			  }
+			| undefined;
+		const resolveCatalog = () => {
+			const models = this.catalog?.(this.providerId);
+			if (!cached || cached.models !== models) {
+				const catalogModel = models?.find((model) => model.id === modelId);
+				cached = {
+					models,
+					catalogModel,
+					base: builtinModelFields(this.providerId, modelId, {}, catalogModel) ?? { id: modelId },
+				};
+			}
+			return cached;
+		};
 		return {
 			kind: "override",
 			own,
-			base: () => catalog,
-			read: () => builtinModelFields(this.providerId, modelId, own(), catalogModel) ?? catalog,
+			base: () => resolveCatalog().base,
+			read: () => {
+				const { catalogModel, base } = resolveCatalog();
+				return builtinModelFields(this.providerId, modelId, own(), catalogModel) ?? base;
+			},
 			setField: (path, value) => {
 				this.store.batch(() => {
 					this.store.setProviderField(this.providerId, ["modelOverrides", modelId, ...path], value);

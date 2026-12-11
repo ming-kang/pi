@@ -112,9 +112,11 @@ export class ModelsJsonStore {
 	private baseline: ModelsJsonDocument;
 	private ops: Op[] = [];
 	private view: ModelsJsonDocument;
+	/** The view lags baseline+ops until the next read rebuilds it (see ensureView). */
+	private viewDirty = false;
 	private seq = 0;
 	private backedUp = false;
-	private batching = false;
+	private batching = 0;
 	private saveChain: Promise<void> = Promise.resolve();
 	private readonly drafts = new Set<string>();
 	private lastSaveResult: SaveResult = { kind: "clean" };
@@ -153,29 +155,34 @@ export class ModelsJsonStore {
 	// ---------------------------------------------------------------------
 
 	getDoc(): ModelsJsonDocument {
+		this.ensureView();
 		return this.view;
 	}
 
 	getProviderIds(): string[] {
+		this.ensureView();
 		// Only materialized providers: a pending removeProvider has already dropped
 		// the id from the view, and set/addModel ops materialize their provider in
-		// recomputeView, so re-deriving from ops would wrongly resurrect removals.
+		// ensureView, so re-deriving from ops would wrongly resurrect removals.
 		return Object.keys(this.view.providers);
 	}
 
 	getProvider(providerId: string): ModelsJsonProvider | undefined {
+		this.ensureView();
 		return Object.hasOwn(this.view.providers, providerId) ? this.view.providers[providerId] : undefined;
 	}
 
 	/** Materialize a draft provider in the view without queueing an op (never written while empty). */
 	ensureProviderView(providerId: string): void {
+		this.ensureView();
 		if (Object.hasOwn(this.view.providers, providerId)) return;
 		this.drafts.add(providerId);
-		this.recomputeView();
+		this.viewDirty = true;
 	}
 
 	/** Provider present in the view but not yet on disk. */
 	isDraftProvider(providerId: string): boolean {
+		this.ensureView();
 		return !Object.hasOwn(this.baseline.providers, providerId) && Object.hasOwn(this.view.providers, providerId);
 	}
 
@@ -228,7 +235,7 @@ export class ModelsJsonStore {
 	discardPending(): void {
 		this.ops = [];
 		this.drafts.clear();
-		this.recomputeView();
+		this.viewDirty = true;
 	}
 
 	// ---------------------------------------------------------------------
@@ -237,7 +244,9 @@ export class ModelsJsonStore {
 
 	private enqueue(op: Op): void {
 		this.ops.push(op);
-		this.recomputeView();
+		// Rebuilding baseline+ops here would make a batch of N ops quadratic;
+		// the next read (or the save's isWritable check) rebuilds once instead.
+		this.viewDirty = true;
 		this.scheduleSave();
 	}
 
@@ -307,7 +316,7 @@ export class ModelsJsonStore {
 		if (this.ops.some((op) => op.seq === seq)) {
 			// The save failed; drop the rename rather than surprising the user later.
 			this.ops = this.ops.filter((op) => op.seq !== seq);
-			this.recomputeView();
+			this.viewDirty = true;
 			return this.getPendingError(providerId) ?? "Failed to save models.json.";
 		}
 		// A settled rename can still have missed when the model moved on disk; never
@@ -328,11 +337,11 @@ export class ModelsJsonStore {
 
 	/** Queue several ops but schedule a single save (batch import, built-in data apply). */
 	batch(mutate: () => void): void {
-		this.batching = true;
+		this.batching++;
 		try {
 			mutate();
 		} finally {
-			this.batching = false;
+			this.batching--;
 		}
 		if (this.ops.length > 0) this.scheduleSave();
 	}
@@ -342,18 +351,21 @@ export class ModelsJsonStore {
 		this.drafts.delete(providerId);
 		if (Object.hasOwn(this.baseline.providers, providerId)) return;
 		this.ops = this.ops.filter((op) => op.providerId !== providerId);
-		this.recomputeView();
+		this.viewDirty = true;
 	}
 
 	// ---------------------------------------------------------------------
 	// View computation
 	// ---------------------------------------------------------------------
 
-	private recomputeView(): void {
+	/** Rebuild the lazily-dirtied view; every view reader goes through here first. */
+	private ensureView(): void {
+		if (!this.viewDirty) return;
 		const view = structuredClone(this.baseline);
 		for (const id of this.drafts) ensureProvider(view, id);
 		for (const op of this.ops) applyOp(view, op);
 		this.view = view;
+		this.viewDirty = false;
 	}
 
 	// ---------------------------------------------------------------------
@@ -361,7 +373,7 @@ export class ModelsJsonStore {
 	// ---------------------------------------------------------------------
 
 	private scheduleSave(): void {
-		if (this.batching) return;
+		if (this.batching > 0) return;
 		this.saveChain = this.saveChain
 			.catch(() => {})
 			.then(async () => {
@@ -437,7 +449,7 @@ export class ModelsJsonStore {
 			const settle = () => {
 				const settled = new Set(batch.map((op) => op.seq));
 				this.ops = this.ops.filter((op) => !settled.has(op.seq));
-				this.recomputeView();
+				this.viewDirty = true;
 			};
 			if (jsonEquals(working, disk.doc)) {
 				// Ops cancelled each other out or already matched disk; nothing to write.

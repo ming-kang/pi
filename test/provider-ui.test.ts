@@ -1535,6 +1535,29 @@ describe("built-in providers", () => {
 		screen.dispose();
 	});
 
+	test("a catalog refresh landing while an override page is open updates its built-in values", async () => {
+		const runtime = runtimeStub();
+		let catalog: readonly Model<Api>[] = [remoteCatalogModel({ contextWindow: 111000, maxTokens: 11000 })];
+		const refreshed: readonly Model<Api>[] = [remoteCatalogModel({ contextWindow: 222000, maxTokens: 22000 })];
+		runtime.getCatalogModels.mockImplementation((id: string) => (id === "deepseek" ? catalog : []));
+		runtime.refresh.mockImplementation(async () => {
+			catalog = refreshed;
+			return { aborted: false, errors: new Map<string, Error>() };
+		});
+		store.ensureProviderView("deepseek");
+		const { screen } = editor("deepseek", runtime);
+		// Open the overlay model's override page before the quiet on-open refresh lands.
+		screen.handleInput("\x1b[B"); // Built-in models
+		screen.handleInput("\r");
+		screen.handleInput("\r"); // the overlay model (only entry)
+		expect(render(screen)).toContain("contextWindow: 111000");
+		await vi.waitFor(() => expect(render(screen)).toContain("contextWindow: 222000"));
+		const page = render(screen);
+		expect(page).toContain("Built-in models / DeepSeek V5");
+		expect(page).not.toContain("111000");
+		screen.dispose();
+	});
+
 	test("opening a built-in provider checks its catalog over the network without forcing", async () => {
 		const runtime = runtimeStub();
 		store.ensureProviderView("deepseek");

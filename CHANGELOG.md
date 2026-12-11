@@ -23,6 +23,10 @@ This file records `@astralyn/pi` releases beginning with the first Fork-owned re
   - `pi update` on Bun global installs preserves a launcher edited to run Pi on Bun (`#!/usr/bin/env bun`) instead of resetting it to Node.
   - Pi no longer hangs on exit, `/reload`, or disabling an MCP server when a stdio server's launcher exits and leaves a process holding its output open; closing now gives up after about 2.5 seconds.
   - MCP servers started through a wrapper (`cmd /c x.bat`, `npx`) and their child processes no longer remain running on Windows when Pi exits without closing them, for example after a crash or repeated SIGTERM during shutdown.
+- Improved bundled extensions:
+  - `/provider` coalesces view rebuilds during large model imports, and override pages now follow catalog refreshes instead of retaining stale built-in values.
+  - Statusline caches unchanged session usage between paints and retains live and settled TPS for virtual models routed to physical models.
+  - Agent resume reads and parses the source transcript once, supports cancellation during preflight, and reports output-length truncation explicitly while preserving the partial report.
 
 ## [1.9.0] - 2026-12-10
 

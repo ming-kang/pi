@@ -66,6 +66,7 @@ export async function runWorker(
 			sessionArtifactDir: request.sessionArtifactDir,
 			parentSession: request.parentSession,
 			resumeFrom: request.resume?.transcriptPath,
+			resumeSnapshot: request.resume?.snapshot,
 			signal,
 		});
 		unsubscribe = worker.session.subscribe((event) => {

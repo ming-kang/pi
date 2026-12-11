@@ -16,6 +16,7 @@ import {
 	readTranscript,
 	removeEmptyArtifactDir,
 	removeTranscript,
+	type TranscriptSnapshot,
 } from "./artifacts.ts";
 
 /**
@@ -62,6 +63,8 @@ export interface WorkerSessionOptions {
 	parentSession?: string;
 	/** Source Agent transcript path to fork when resuming a settled Agent. */
 	resumeFrom?: string;
+	/** Validated snapshot from resume preflight; when present the source is not read again. */
+	resumeSnapshot?: TranscriptSnapshot;
 	signal?: AbortSignal;
 }
 
@@ -118,7 +121,7 @@ export async function createWorkerSession(options: WorkerSessionOptions): Promis
 			if (!artifacts) {
 				throw new Error("Cannot resume Agent: failed to prepare session artifacts directory.");
 			}
-			const source = await readTranscript(options.resumeFrom);
+			const source = options.resumeSnapshot ?? (await readTranscript(options.resumeFrom, { signal }));
 			signal?.throwIfAborted();
 			const sameModel =
 				source.lastModel?.provider === options.model.provider && source.lastModel?.modelId === options.model.id;

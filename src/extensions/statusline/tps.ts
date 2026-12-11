@@ -1,5 +1,18 @@
-import type { AssistantMessage, AssistantMessageEvent, Model } from "@earendil-works/pi-ai";
+import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
 import type { ReadonlySessionManager } from "../../core/session-manager.ts";
+import { isVirtualModel } from "../../core/virtual-models.ts";
+
+/** Selected model as the tracker needs it; `api` is absent in lightweight test doubles. */
+export interface TpsModelSelection {
+	provider: string;
+	id: string;
+	api?: string;
+}
+
+/** The slice of `ModelRuntime` that decides whether a routed producer is a physical model. */
+export interface TpsPhysicalModelResolver {
+	getPhysicalModel(providerId: string, modelId: string): unknown;
+}
 
 /** Shortest window and fewest tokens that can carry a rate, live or settled. */
 export const TPS_MIN_WINDOW_MS = 250;
@@ -19,6 +32,9 @@ interface ActiveStream extends TokenEstimate {
 	/** Estimated tokens of the delta that opened the window. They arrived over no measured time. */
 	openingTokens: number;
 	lastRenderRequestAt?: number;
+	/** Model that produced this stream, from `message_start` or the first streamed partial. */
+	provider?: string;
+	model?: string;
 }
 
 /** How the stream of one finished response arrived. Kept apart from the message, whose usage can still change. */
@@ -59,6 +75,27 @@ function addCharCounts(target: TokenEstimate, text: string): void {
 
 function estimateTokens(estimate: TokenEstimate): number {
 	return estimate.cjkChars + estimate.otherChars / 4;
+}
+
+/**
+ * Whether a response produced by `provider`/`modelId` belongs to the current selection,
+ * mirroring `AgentSession._modelForMessage`: under a virtual selection the producer must
+ * resolve to a physical catalog model; an ordinary selection requires an exact match.
+ * A stream whose producer was never captured (only possible for lightweight callers;
+ * production captures it at `message_start`) stays eligible, as it was before this check.
+ */
+function matchesSelection(
+	provider: string | undefined,
+	modelId: string | undefined,
+	selection: TpsModelSelection | undefined,
+	resolver: TpsPhysicalModelResolver | undefined,
+): boolean {
+	if (!selection) return true;
+	if (provider === undefined || modelId === undefined) return true;
+	if (selection.api && isVirtualModel({ api: selection.api })) {
+		return resolver?.getPhysicalModel(provider, modelId) !== undefined;
+	}
+	return selection.provider === provider && selection.id === modelId;
 }
 
 function latestAssistantMessage(manager: ReadonlySessionManager): AssistantMessage | undefined {
@@ -133,10 +170,16 @@ export class TpsTracker {
 		this.ended = undefined;
 	}
 
-	onMessageStart(role: string): void {
+	onMessageStart(role: string, message?: Pick<AssistantMessage, "provider" | "model">): void {
 		if (role !== "assistant") return;
 		this.ended = undefined;
-		this.active = { cjkChars: 0, otherChars: 0, openingTokens: 0 };
+		this.active = {
+			cjkChars: 0,
+			otherChars: 0,
+			openingTokens: 0,
+			provider: message?.provider,
+			model: message?.model,
+		};
 	}
 
 	/** Returns whether the footer should repaint for a new live value. */
@@ -153,6 +196,10 @@ export class TpsTracker {
 
 		this.active ??= { cjkChars: 0, otherChars: 0, openingTokens: 0 };
 		const active = this.active;
+		if (active.provider === undefined || active.model === undefined) {
+			active.provider = assistantEvent.partial.provider;
+			active.model = assistantEvent.partial.model;
+		}
 		const timestamp = this.now();
 		addCharCounts(active, assistantEvent.delta);
 		active.lastDeltaAt = timestamp;
@@ -198,9 +245,15 @@ export class TpsTracker {
 		this.active = undefined;
 	}
 
-	read(sessionManager: ReadonlySessionManager, model?: Pick<Model<string>, "provider" | "id">): number | undefined {
+	read(
+		sessionManager: ReadonlySessionManager,
+		model?: TpsModelSelection,
+		modelRuntime?: TpsPhysicalModelResolver,
+	): number | undefined {
 		const live = this.liveTps();
-		if (live !== undefined) return live;
+		if (live !== undefined) {
+			return matchesSelection(this.active?.provider, this.active?.model, model, modelRuntime) ? live : undefined;
+		}
 
 		const latest = latestAssistantMessage(sessionManager);
 		if (this.ended && latest && messageSignature(latest) === messageSignature(this.ended)) {
@@ -208,7 +261,7 @@ export class TpsTracker {
 		}
 		const message = this.ended ?? latest;
 		if (!message) return undefined;
-		if (model && (message.provider !== model.provider || message.model !== model.id)) return undefined;
+		if (!matchesSelection(message.provider, message.model, model, modelRuntime)) return undefined;
 		const stream = this.observations.get(messageSignature(message));
 		return stream ? settledTps(message, stream) : undefined;
 	}

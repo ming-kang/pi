@@ -79,8 +79,12 @@ export async function listSavedAgentDirs(sessionArtifactDir: string): Promise<Sa
 }
 
 /** Read and validate an Agent transcript strictly read-only, migrating legacy entries in memory only. */
-export async function readTranscript(transcriptPath: string): Promise<TranscriptSnapshot> {
-	const content = await readFile(transcriptPath, "utf8");
+export async function readTranscript(
+	transcriptPath: string,
+	options?: { signal?: AbortSignal },
+): Promise<TranscriptSnapshot> {
+	options?.signal?.throwIfAborted();
+	const content = await readFile(transcriptPath, { encoding: "utf8", signal: options?.signal });
 	const raw = parseSessionEntries(content);
 	const first = raw[0];
 	if (!first || first.type !== "session" || typeof first.id !== "string" || !first.id) {
@@ -128,8 +132,11 @@ export async function forkTranscript(
 		cwd: resolve(cwd),
 		parentSession: resolve(sourcePath),
 	};
-	const payload = `${[header, ...loaded.entries].map((entry) => JSON.stringify(entry)).join("\n")}\n`;
-	await writeFile(targetPath, payload, { flag: "wx", mode: TRANSCRIPT_FILE_MODE });
+	function* lines(): Generator<string> {
+		yield `${JSON.stringify(header)}\n`;
+		for (const entry of loaded.entries) yield `${JSON.stringify(entry)}\n`;
+	}
+	await writeFile(targetPath, lines(), { flag: "wx", mode: TRANSCRIPT_FILE_MODE });
 	return header;
 }
 

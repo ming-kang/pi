@@ -87,6 +87,63 @@ describe("provider store", () => {
 		expect(store.pendingCount).toBe(0);
 	});
 
+	test("batch coalesces view recomputation instead of rebuilding per op", async () => {
+		const store = await loadStore({ providers: { cpa: { baseUrl: "https://a" } } });
+		const clone = vi.spyOn(globalThis, "structuredClone");
+		const count = 120;
+		store.batch(() => {
+			for (let index = 0; index < count; index++) store.addModel("cpa", { id: `m${index}` });
+		});
+		const clonesDuringBatch = clone.mock.calls.length;
+		clone.mockRestore();
+		// Each addModel clones its own model once; rebuilding baseline+ops per op would clone
+		// every prior model on every step (thousands of clones here), so stay near-linear.
+		expect(clonesDuringBatch).toBeLessThan(count * 2);
+		expect(store.getModels("cpa")).toHaveLength(count);
+		await flush(store);
+		expect(readDisk().providers.cpa.models).toHaveLength(count);
+	});
+
+	test("reads inside a batch see all prior ops, including drafts and removals", async () => {
+		const store = await loadStore({ providers: { cpa: { baseUrl: "https://a", models: [] } } });
+		store.batch(() => {
+			store.setProviderField("cpa", ["baseUrl"], "https://b");
+			expect(store.getProvider("cpa")?.baseUrl).toBe("https://b");
+			store.addModel("cpa", { id: "m1" });
+			expect(store.getModel("cpa", "m1")).toEqual({ id: "m1" });
+			store.setModelField("cpa", "m1", ["name"], "M1");
+			expect(store.getModel("cpa", "m1")?.name).toBe("M1");
+			// The pruneEmpty pattern: decide the next op from what the batch has queued so far.
+			if (store.getModel("cpa", "m1")?.name) store.setModelField("cpa", "m1", ["name"], DELETE);
+			expect(store.getModel("cpa", "m1")?.name).toBeUndefined();
+			store.ensureProviderView("scratch");
+			expect(store.isDraftProvider("scratch")).toBe(true);
+			store.setProviderField("scratch", ["baseUrl"], "https://s");
+			expect(store.getDoc().providers.scratch?.baseUrl).toBe("https://s");
+			expect(store.isDraftProvider("scratch")).toBe(true);
+			store.removeProvider("cpa");
+			expect(store.getProvider("cpa")).toBeUndefined();
+			expect(store.getProviderIds()).toEqual(["scratch"]);
+		});
+		await flush(store);
+		expect(readDisk().providers.cpa).toBeUndefined();
+		expect(readDisk().providers.scratch.baseUrl).toBe("https://s");
+	});
+
+	test("a batch that throws leaves queued ops readable and later edits saving", async () => {
+		const store = await loadStore({ providers: { cpa: { baseUrl: "https://a" } } });
+		expect(() =>
+			store.batch(() => {
+				store.setProviderField("cpa", ["baseUrl"], "https://b");
+				throw new Error("boom");
+			}),
+		).toThrow("boom");
+		expect(store.getProvider("cpa")?.baseUrl).toBe("https://b");
+		store.setProviderField("cpa", ["apiKey"], "sk-1");
+		await flush(store);
+		expect(readDisk().providers.cpa).toMatchObject({ baseUrl: "https://b", apiKey: "sk-1" });
+	});
+
 	test("a provider draft never mutates the disk baseline", async () => {
 		const store = await loadStore({ providers: {} });
 		store.ensureProviderView("scratch");

@@ -6,7 +6,7 @@ import {
 	type TaskSnapshot,
 	type TasksContext,
 } from "../../core/tasks/types.ts";
-import { isPathInsideDir, listSavedAgentDirs, readTranscript } from "./artifacts.ts";
+import { isPathInsideDir, listSavedAgentDirs, readTranscript, type TranscriptSnapshot } from "./artifacts.ts";
 
 const RESUME_ID_PATTERN = /^[A-Za-z0-9-]+$/;
 const AGENT_ID_PREFIX = "agent-";
@@ -16,6 +16,8 @@ const STOPPING_WAIT_TIMEOUT_MS = 5000;
 export interface ResolvedResume {
 	sourceId: string;
 	transcriptPath: string;
+	/** The validated preflight read, reused to fork so the source is read and parsed once. */
+	snapshot: TranscriptSnapshot;
 }
 
 export interface ResolveResumeOptions {
@@ -176,9 +178,11 @@ export async function resolveResume(options: ResolveResumeOptions): Promise<Reso
 	if (!isPathInsideDir(transcriptPath, sessionArtifactDir)) {
 		throw new Error(`Invalid Agent ID "${sourceId}".`);
 	}
+	let snapshot: TranscriptSnapshot;
 	try {
-		await readTranscript(transcriptPath);
+		snapshot = await readTranscript(transcriptPath, { signal });
 	} catch (error) {
+		if (signal?.aborted) throw signal.reason ?? error;
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
 			throw new Error(
 				`Agent "${sourceId}" has no saved transcript and cannot be resumed. Start a fresh Agent instead.`,
@@ -188,5 +192,5 @@ export async function resolveResume(options: ResolveResumeOptions): Promise<Reso
 		throw new Error(`Agent "${sourceId}" transcript cannot be resumed: ${detail}`);
 	}
 
-	return { sourceId, transcriptPath };
+	return { sourceId, transcriptPath, snapshot };
 }

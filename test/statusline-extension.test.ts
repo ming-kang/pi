@@ -1,7 +1,7 @@
 import type { AssistantMessage, Model, Usage } from "@earendil-works/pi-ai";
 import { stripTerminalSequences, TuiMainScreen, visibleWidth } from "@earendil-works/pi-tui";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { ExtensionAPI, ExtensionContext, ExtensionUIContext } from "../src/core/extensions/types.ts";
+import type { ContextUsage, ExtensionAPI, ExtensionContext, ExtensionUIContext } from "../src/core/extensions/types.ts";
 import type { ReadonlyFooterDataProvider } from "../src/core/footer-data-provider.ts";
 import { SessionManager } from "../src/core/session-manager.ts";
 import statusline from "../src/extensions/statusline/index.ts";
@@ -70,6 +70,9 @@ async function createFooter(
 		branch?: string | null;
 		reasoning?: boolean;
 		subscription?: boolean;
+		modelOverrides?: Partial<Model<string>>;
+		getContextUsage?: () => ContextUsage | undefined;
+		physicalModels?: ReadonlySet<string>;
 	} = {},
 ) {
 	const handlers = new Map<string, SessionStartHandler>();
@@ -100,7 +103,7 @@ async function createFooter(
 		component = factory?.(tui, theme, footerData);
 	};
 	const percent = options.percent === undefined ? 10 : options.percent;
-	const model: Model<"openai-completions"> = {
+	const model: Model<string> = {
 		id: "model",
 		name: "Model",
 		provider: "test",
@@ -111,7 +114,12 @@ async function createFooter(
 		input: ["text"],
 		maxTokens: 100,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		...options.modelOverrides,
 	};
+	const getContextUsage = vi.fn(
+		options.getContextUsage ??
+			(() => ({ tokens: percent === null ? null : percent * 10, contextWindow: 1_000, percent })),
+	);
 	const ctx = {
 		mode: "tui",
 		cwd: options.cwd ?? "/workspace/project",
@@ -119,15 +127,17 @@ async function createFooter(
 		thinkingLevel: "off",
 		modelRuntime: {
 			isUsingSubscription: (providerId: string) => options.subscription ?? providerId === "kimi-coding",
+			getPhysicalModel: (providerId: string, modelId: string) =>
+				options.physicalModels?.has(`${providerId}/${modelId}`) ? { provider: providerId, id: modelId } : undefined,
 		},
 		sessionManager,
-		getContextUsage: () => ({ tokens: percent === null ? null : percent * 10, contextWindow: 1_000, percent }),
+		getContextUsage,
 		ui: { setFooter },
 	} as unknown as ExtensionContext;
-	const emit = async (event: string) => {
+	const emit = async (event: string, eventData: unknown = {}) => {
 		const handler = handlers.get(event);
 		if (!handler) throw new Error(`${event} was not registered`);
-		await handler({}, ctx);
+		await handler(eventData, ctx);
 	};
 	await emit("session_start");
 	const current = () => {
@@ -138,6 +148,7 @@ async function createFooter(
 	return {
 		ctx,
 		model,
+		getContextUsage,
 		listeners,
 		requestRender,
 		emit,
@@ -211,18 +222,115 @@ describe("statusline branch and lifecycle", () => {
 		expect(footer.render(200)[1]).toContain("CH0.0% $1.200");
 	});
 
-	it("reuses branch accounting across paints and refreshes on invalidate", async () => {
+	it("reuses branch accounting across paints and routine invalidates, and refreshes after an append", async () => {
 		const session = usageSession();
 		const getBranch = vi.spyOn(session, "getBranch");
 		const footer = await createFooter(session);
 		const initial = footer.render(200);
 		footer.render(80);
-		expect(getBranch).toHaveBeenCalledTimes(1);
 		footer.invalidate();
-		expect(footer.render(200)).toEqual(initial);
+		footer.render(200);
+		expect(getBranch).toHaveBeenCalledTimes(1);
+		session.appendUsage("retry", "test", "model", usage(10, 5, 0, 0, 0.5));
+		const refreshed = footer.render(200);
 		expect(getBranch).toHaveBeenCalledTimes(2);
+		expect(refreshed[1]).toContain("↑230 ↓40 R68 W31 CH31.3% $1.500");
+		footer.invalidate();
+		expect(footer.render(200)).toEqual(refreshed);
+		expect(getBranch).toHaveBeenCalledTimes(2);
+		expect(initial[1]).toContain("$1.000");
 		session.resetLeaf();
 		expect(footer.render(200)[1].trim()).toBe("CTX 10.0%/1.0k");
+	});
+
+	it("memoizes context usage across paints and routine invalidates until a genuine boundary", async () => {
+		const session = SessionManager.inMemory();
+		let percent = 10;
+		const footer = await createFooter(session, undefined, {
+			getContextUsage: () => ({ tokens: percent * 10, contextWindow: 1_000, percent }),
+		});
+		expect(footer.render(200)[1]).toContain("CTX 10.0%/1.0k");
+		expect(footer.getContextUsage).toHaveBeenCalledTimes(1);
+
+		// Neither repainting nor a routine host invalidate re-reads an unchanged session.
+		percent = 20;
+		footer.render(80);
+		footer.invalidate();
+		expect(footer.render(200)[1]).toContain("CTX 10.0%/1.0k");
+		expect(footer.getContextUsage).toHaveBeenCalledTimes(1);
+
+		// A new assistant message is a genuine boundary, including under virtual routing.
+		await footer.emit("message_start", { message: assistant(usage(0, 0, 0, 0, 0)) });
+		expect(footer.render(200)[1]).toContain("CTX 20.0%/1.0k");
+		expect(footer.getContextUsage).toHaveBeenCalledTimes(2);
+
+		percent = 30;
+		await footer.emit("message_end", { message: assistant(usage(0, 0, 0, 0, 0)) });
+		expect(footer.render(200)[1]).toContain("CTX 30.0%/1.0k");
+		expect(footer.getContextUsage).toHaveBeenCalledTimes(3);
+
+		// Switching the selected model changes the identity the usage was read for.
+		percent = 40;
+		footer.ctx.model = { ...footer.model, provider: "other", id: "other-model" };
+		expect(footer.render(200)[1]).toContain("CTX 40.0%/1.0k");
+		expect(footer.getContextUsage).toHaveBeenCalledTimes(4);
+
+		percent = 50;
+		await footer.emit("session_tree", {});
+		expect(footer.render(200)[1]).toContain("CTX 50.0%/1.0k");
+		expect(footer.getContextUsage).toHaveBeenCalledTimes(5);
+
+		percent = 60;
+		await footer.emit("session_compact", {});
+		expect(footer.render(200)[1]).toContain("CTX 60.0%/1.0k");
+		expect(footer.getContextUsage).toHaveBeenCalledTimes(6);
+
+		// An appended entry moves the leaf, refreshing both displays without any event.
+		percent = 70;
+		session.appendMessage(assistant(usage(10, 5, 0, 0, 0.1)));
+		expect(footer.render(200)[1]).toContain("CTX 70.0%/1.0k");
+		expect(footer.render(200)[1]).toContain("$0.100");
+		expect(footer.getContextUsage).toHaveBeenCalledTimes(7);
+		footer.dispose();
+	});
+
+	it("re-reads context usage when a model definition is replaced under the same id", async () => {
+		let percent = 10;
+		const footer = await createFooter(undefined, undefined, {
+			getContextUsage: () => ({ tokens: percent * 10, contextWindow: 1_000, percent }),
+		});
+		expect(footer.render(200)[1]).toContain("CTX 10.0%/1.0k");
+		percent = 20;
+		footer.ctx.model = { ...footer.model };
+		expect(footer.render(200)[1]).toContain("CTX 20.0%/1.0k");
+		expect(footer.getContextUsage).toHaveBeenCalledTimes(2);
+		footer.dispose();
+	});
+
+	it("does not keep a virtual selection's previous routed context window across message_start", async () => {
+		let routedWindow = 50_000;
+		const footer = await createFooter(undefined, undefined, {
+			modelOverrides: { provider: "router", id: "auto", name: "Auto", api: "pi-virtual", contextWindow: 1_000 },
+			getContextUsage: () => ({
+				tokens: 1_000,
+				contextWindow: routedWindow,
+				percent: (1_000 / routedWindow) * 100,
+			}),
+		});
+		expect(footer.render(200)[0]).toContain("Auto (router)");
+		expect(footer.render(200)[1]).toContain("CTX 2.0%/50k");
+		expect(footer.getContextUsage).toHaveBeenCalledTimes(1);
+
+		// The next request routes to a physical model with a much smaller window.
+		routedWindow = 1_000;
+		footer.render(200);
+		expect(footer.getContextUsage).toHaveBeenCalledTimes(1);
+		await footer.emit("message_start", {
+			message: { ...assistant(usage(0, 0, 0, 0, 0)), provider: "faux", model: "small" },
+		});
+		expect(footer.render(200)[1]).toContain("CTX 100.0%/1.0k");
+		expect(footer.getContextUsage).toHaveBeenCalledTimes(2);
+		footer.dispose();
 	});
 
 	it("reads live thinking level without requiring a history entry", async () => {
@@ -455,9 +563,15 @@ describe("statusline TpsTracker", () => {
 			at: number,
 			text: string,
 			type: "text_delta" | "thinking_delta" | "toolcall_delta" = "text_delta",
+			partial: Partial<AssistantMessage> = {},
 		) => {
 			state.clock = at;
-			return tracker.onMessageUpdate("assistant", { type, contentIndex: 0, delta: text, partial: makeAssistant() });
+			return tracker.onMessageUpdate("assistant", {
+				type,
+				contentIndex: 0,
+				delta: text,
+				partial: makeAssistant(partial),
+			});
 		};
 		const end = (at: number, message: AssistantMessage) => {
 			state.clock = at;
@@ -644,6 +758,66 @@ describe("statusline TpsTracker", () => {
 
 		expect(tracker.read(session, { provider: "other", id: "model-b" })).toBeUndefined();
 		expect(tracker.read(session, MODEL)).toBeCloseTo(60, 5);
+	});
+
+	it("keeps settled TPS under a virtual selection when the producing physical model resolves", () => {
+		const { tracker, session, delta, end } = startTracker();
+		const virtual = { provider: "router", id: "auto", api: "pi-virtual" };
+		const resolvesModelB = {
+			getPhysicalModel: (provider: string, id: string) =>
+				provider === "test" && id === "model-b" ? { provider, id } : undefined,
+		};
+		tracker.onMessageStart("assistant", makeAssistant({ provider: "test", model: "model-b" }));
+		delta(1_000, "x".repeat(400));
+		const message = makeAssistant({
+			provider: "test",
+			model: "model-b",
+			usage: usage(10, 90, 0, 0, 0),
+			durationMs: 2_000,
+		});
+		end(2_000, message);
+		session.appendMessage(message);
+
+		expect(tracker.read(session, virtual, resolvesModelB)).toBeCloseTo(90, 5);
+		// An ordinary selection still needs an exact match, and a virtual selection
+		// still needs the producing model to resolve to a physical catalog model.
+		expect(tracker.read(session, MODEL)).toBeUndefined();
+		expect(tracker.read(session, virtual, { getPhysicalModel: () => undefined })).toBeUndefined();
+		expect(tracker.read(session, { provider: "test", id: "model-b" })).toBeCloseTo(90, 5);
+	});
+
+	it("hides live TPS when the producing model does not match the selection", () => {
+		const { tracker, session, delta } = startTracker();
+		// message_start names the producer; partials here deliberately name another model.
+		tracker.onMessageStart("assistant", makeAssistant({ provider: "test", model: "model-b" }));
+		delta(1_000, "x".repeat(400));
+		delta(2_000, "x".repeat(400));
+
+		expect(tracker.read(session, MODEL)).toBeUndefined();
+		expect(tracker.read(session, { provider: "test", id: "model-b" })).toBeCloseTo(100, 5);
+	});
+
+	it("shows live TPS under a virtual selection only when the producing physical model resolves", () => {
+		const { tracker, session, delta } = startTracker();
+		const virtual = { provider: "router", id: "auto", api: "pi-virtual" };
+		tracker.onMessageStart("assistant", makeAssistant({ provider: "test", model: "model-b" }));
+		delta(1_000, "x".repeat(400));
+		delta(2_000, "x".repeat(400));
+
+		const resolves = (provider: string, id: string) =>
+			provider === "test" && id === "model-b" ? { provider, id } : undefined;
+		expect(tracker.read(session, virtual, { getPhysicalModel: resolves })).toBeCloseTo(100, 5);
+		expect(tracker.read(session, virtual, { getPhysicalModel: () => undefined })).toBeUndefined();
+	});
+
+	it("falls back to the streamed partial identity for live TPS when message_start carried none", () => {
+		const { tracker, session, delta } = startTracker();
+		tracker.onMessageStart("assistant");
+		delta(1_000, "x".repeat(400), "text_delta", { provider: "test", model: "model-b" });
+		delta(2_000, "x".repeat(400), "text_delta", { provider: "test", model: "model-b" });
+
+		expect(tracker.read(session, MODEL)).toBeUndefined();
+		expect(tracker.read(session, { provider: "test", id: "model-b" })).toBeCloseTo(100, 5);
 	});
 
 	it("preserves TPS across reload and drops it when the session ends", () => {
