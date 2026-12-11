@@ -7,7 +7,7 @@ import { createEditToolDefinition } from "../src/core/tools/edit.ts";
 import { computeEditsDiff, type Edit } from "../src/core/tools/edit-diff.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
-import { ToolExecutionComponent } from "./suite/tool-execution.ts";
+import { ToolExecutionComponent } from "./helpers/tool-execution.ts";
 
 class FakeTerminal implements Terminal {
 	columns = 80;

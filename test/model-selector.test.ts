@@ -5,7 +5,7 @@ import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { ModelSelectorComponent } from "../src/modes/interactive/components/model-selector.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
-import { createFakeTui } from "./suite/fake-tui.ts";
+import { createFakeTui } from "./helpers/fake-tui.ts";
 import { createHarness, type Harness } from "./suite/harness.ts";
 
 function selectedModelId(selector: ModelSelectorComponent): string | undefined {

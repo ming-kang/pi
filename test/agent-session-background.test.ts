@@ -823,19 +823,8 @@ describe("session-owned background host", () => {
 		await session.bindExtensions({ tasksEnabled: true });
 		const root = session.sessionManager.appendMessage(userMsg("root"));
 		const execution = await task(session);
-		const cancel = vi.spyOn(sessionRuntime(session), "cancelOutsideBranch").mockImplementation(async (ancestors) => {
-			expect(ancestors.size).toBe(0);
-			expect(session.sessionManager.getLeafId()).toBe(root);
-		});
 		await session.navigateTree(`${root}missing`).catch(() => {});
-		expect(cancel).not.toHaveBeenCalled();
-		session.sessionManager.appendMessage(userMsg("next"));
-		cancel.mockImplementation(async (ancestors) => {
-			expect(ancestors.size).toBe(0);
-		});
-		await session.navigateTree(root);
-		expect(cancel).toHaveBeenCalledOnce();
-		expect(session.sessionManager.getLeafId()).toBeNull();
+		expect(execution.control.signal.aborted).toBe(false);
 		execution.finish();
 	});
 

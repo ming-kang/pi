@@ -12,8 +12,8 @@ import { createWriteToolDefinition } from "../src/core/tools/write.ts";
 import { initTheme, theme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
 import * as imageConvert from "../src/utils/image-convert.ts";
-import { createFakeTui } from "./suite/fake-tui.ts";
-import { ToolExecutionComponent } from "./suite/tool-execution.ts";
+import { createFakeTui } from "./helpers/fake-tui.ts";
+import { ToolExecutionComponent } from "./helpers/tool-execution.ts";
 
 function createBaseToolDefinition(name = "custom_tool"): ToolDefinition {
 	return {

@@ -1,4 +1,4 @@
-/** Offline, gated work shared by the task E2E and the real-terminal driver. */
+/** Offline, gated work for the task E2E panel test. */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

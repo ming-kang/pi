@@ -2,6 +2,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
 import type { RefreshOutcome } from "../src/extensions/provider/refresh.ts";
 import { CatalogController } from "../src/extensions/provider/ui/catalog-controller.ts";
+import { providerCatalogModel } from "./helpers/provider-model.ts";
 
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 	let resolve!: (value: T) => void;
@@ -12,18 +13,15 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 }
 
 function catalogModel(id: string): Model<Api> {
-	return {
+	return providerCatalogModel({
 		id,
 		name: id,
-		api: "openai-completions",
-		provider: "deepseek",
-		baseUrl: "https://api.deepseek.com",
 		reasoning: false,
 		input: ["text"],
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 128_000,
 		maxTokens: 16_384,
-	};
+	});
 }
 
 function fixture(resolve: () => readonly Model<Api>[]) {

@@ -9,7 +9,7 @@ import { MAX_DELIVERY_BATCH_BYTES, TaskDelivery } from "../src/core/tasks/delive
 import { TaskRuntime } from "../src/core/tasks/runtime.ts";
 import { TaskSession } from "../src/core/tasks/session.ts";
 import type { TaskControl, TaskExecution } from "../src/core/tasks/types.ts";
-import { createDeliveryHarness } from "./tasks-delivery-harness.ts";
+import { delivering, disposeTrackedHarnesses } from "./tasks-runtime-fixture.ts";
 import { settleTask } from "./tasks-settle.ts";
 
 const result = (text = "done"): AgentToolResult<undefined> => ({
@@ -46,15 +46,9 @@ function backgroundJob(overrides: Partial<TaskExecution<undefined>> = {}) {
 	};
 }
 
-const harnesses: ReturnType<typeof createDeliveryHarness>[] = [];
 const hosts: TaskSession[] = [];
-function delivering(options: Parameters<typeof createDeliveryHarness>[0] = {}) {
-	const harness = createDeliveryHarness(options);
-	harnesses.push(harness);
-	return harness;
-}
 afterEach(() => {
-	for (const harness of harnesses.splice(0)) harness.dispose();
+	disposeTrackedHarnesses();
 	for (const host of hosts.splice(0)) host.dispose();
 });
 

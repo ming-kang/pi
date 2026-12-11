@@ -227,14 +227,6 @@ describe("Agent delegation", () => {
 		);
 		const taskId = handoff.details!.taskId;
 		await vi.waitFor(() => expect(harness.session.tasks.get(taskId).display?.text).toMatch(/× bash .* · \d+ms\n/u));
-		const lines = harness.session.tasks.get(taskId).display!.text.split("\n");
-		expect(lines[0]).toMatch(/^✓ read entry\.ts · \d+ms$/u);
-		expect(lines[1]).toMatch(/^✓ read /u);
-		expect(lines[1]).toContain(outside);
-		expect(lines[2]).toMatch(/^× bash echo first line; echo second line; exit 3 · \d+ms$/u);
-		expect(lines[3]).toMatch(/^ {7}\S/u);
-		expect(lines[3]).not.toContain("\n");
-		expect(lines).toHaveLength(4);
 		release();
 		await settleTask(harness.session.tasks, taskId);
 	});

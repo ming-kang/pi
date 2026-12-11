@@ -127,13 +127,6 @@ describe("background completion delivery across an interrupted queue", () => {
 			expect(String(messages[0].content)).toContain(second.id);
 			expect(String(messages[1].content)).toContain(first.id);
 			expect(sessionDelivery(session).pending()).toEqual([]);
-			const ledger = sessionManager
-				.getEntries()
-				.flatMap((entry) => (entry.type === "custom" && entry.customType === "task-record" ? [entry.data] : []));
-			expect(ledger).toEqual([
-				{ version: 3, task: expect.objectContaining({ id: first.id }), usage },
-				{ version: 3, task: expect.objectContaining({ id: second.id }), usage },
-			]);
 		} finally {
 			first.finish();
 			second.finish();

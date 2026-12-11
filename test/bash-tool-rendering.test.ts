@@ -5,7 +5,7 @@ import { createPowerShellToolDefinition } from "../src/core/tools/powershell.ts"
 import { createBashToolDefinition } from "../src/core/tools/shell-tool.ts";
 import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
-import { ToolExecutionComponent } from "./suite/tool-execution.ts";
+import { ToolExecutionComponent } from "./helpers/tool-execution.ts";
 
 function createRenderer(command: unknown, timeout?: number): ToolExecutionComponent {
 	const operations: BashOperations = {

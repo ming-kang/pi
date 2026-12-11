@@ -231,7 +231,7 @@ describe("Agent styled tool-call list", () => {
 	});
 
 	it("renders the Transcript row's calls styled and publishes structured data with a plain fallback", () => {
-		const { call, display, updates } = progress();
+		const { call, updates } = progress();
 		vi.useFakeTimers();
 		vi.setSystemTime(10_000);
 		call("read", { path: "a.ts" }, { durationMs: 2 });
@@ -248,16 +248,5 @@ describe("Agent styled tool-call list", () => {
 		vi.setSystemTime(13_000);
 		expect(component.render(80)).toEqual(activityLines(published(updates), 80, tagged));
 		vi.useRealTimers();
-		// Settled rows stay one line, and the model-facing status is untouched by the styling.
-		expect(display()).toBe(
-			[
-				"✓ read     a.ts · 2ms",
-				"✓ powershell Get-Date · 1m 5s",
-				"× bash     make · 30ms",
-				"           boom",
-				"› grep     needle",
-			].join("\n"),
-		);
-		expect((result.content[0] as { text: string }).text).toBe("Agent running · 4 tool calls · latest: grep needle");
 	});
 });

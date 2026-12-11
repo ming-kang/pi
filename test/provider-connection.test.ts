@@ -1,34 +1,27 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AuthResult } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fetchProviderModels, importProviderModels } from "../src/extensions/provider/connection.ts";
 import { ProviderEdits } from "../src/extensions/provider/editing.ts";
 import { RefreshCoordinator } from "../src/extensions/provider/refresh.ts";
-import { ModelsJsonStore } from "../src/extensions/provider/store.ts";
+import type { ModelsJsonStore } from "../src/extensions/provider/store.ts";
+import { loadTempProviderStore } from "./helpers/provider-store.ts";
 
 let directory: string;
 let store: ModelsJsonStore;
 
 beforeEach(async () => {
-	directory = mkdtempSync(join(tmpdir(), "pi-provider-connection-"));
-	const path = join(directory, "models.json");
-	writeFileSync(
-		path,
-		JSON.stringify({
-			providers: {
-				cpa: {
-					baseUrl: "https://example.test/v1",
-					api: "openai-completions",
-					apiKey: "fixture-key",
-					models: [],
-				},
+	const loaded = await loadTempProviderStore("pi-provider-connection-", {
+		providers: {
+			cpa: {
+				baseUrl: "https://example.test/v1",
+				api: "openai-completions",
+				apiKey: "fixture-key",
+				models: [],
 			},
-		}),
-	);
-	const loaded = await ModelsJsonStore.load(path);
-	if (!loaded.ok) throw new Error(loaded.error);
+		},
+	});
+	directory = loaded.directory;
 	store = loaded.store;
 	vi.stubGlobal(
 		"fetch",

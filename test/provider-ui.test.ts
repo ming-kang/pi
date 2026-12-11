@@ -1,6 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Api, AuthInteraction, AuthType, Model } from "@earendil-works/pi-ai";
 import { setKeybindings, type TUI, TuiMainScreen, visibleWidth } from "@earendil-works/pi-tui";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -12,7 +10,7 @@ import { builtinCatalogIndex } from "../src/extensions/provider/catalog.ts";
 import { compatFieldsForApi } from "../src/extensions/provider/compat-fields.ts";
 import { ProviderEdits } from "../src/extensions/provider/editing.ts";
 import { RefreshCoordinator } from "../src/extensions/provider/refresh.ts";
-import { DELETE, ModelsJsonStore } from "../src/extensions/provider/store.ts";
+import { DELETE, type ModelsJsonStore } from "../src/extensions/provider/store.ts";
 import { MODEL_ADVANCED_FIELDS, parseAdvancedValue } from "../src/extensions/provider/ui/advanced.ts";
 import { createProviderApp, createProviderErrorScreen } from "../src/extensions/provider/ui/app.ts";
 import { BuiltinPreviewPane } from "../src/extensions/provider/ui/builtin-data.ts";
@@ -34,6 +32,8 @@ import {
 } from "../src/extensions/provider/ui/value-row.ts";
 import { initTheme, theme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
+import { providerCatalogModel } from "./helpers/provider-model.ts";
+import { loadTempProviderStore } from "./helpers/provider-store.ts";
 import { VirtualTerminal } from "./helpers/virtual-terminal.ts";
 
 let directory: string;
@@ -42,26 +42,20 @@ let tui: TUI;
 let keys: KeybindingsManager;
 
 beforeEach(async () => {
-	directory = mkdtempSync(join(tmpdir(), "pi-provider-ui-"));
+	const loaded = await loadTempProviderStore("pi-provider-ui-", {
+		providers: {
+			cpa: {
+				baseUrl: "https://old.example/v1",
+				api: "openai-completions",
+				models: [{ id: "k3" }],
+			},
+		},
+	});
+	directory = loaded.directory;
 	vi.stubEnv("PI_CODING_AGENT_DIR", directory);
 	initTheme("dark");
 	keys = new KeybindingsManager();
 	setKeybindings(keys);
-	const path = join(directory, "models.json");
-	writeFileSync(
-		path,
-		JSON.stringify({
-			providers: {
-				cpa: {
-					baseUrl: "https://old.example/v1",
-					api: "openai-completions",
-					models: [{ id: "k3" }],
-				},
-			},
-		}),
-	);
-	const loaded = await ModelsJsonStore.load(path);
-	if (!loaded.ok) throw new Error(loaded.error);
 	store = loaded.store;
 	tui = new TuiMainScreen(new VirtualTerminal(120, 40));
 	vi.spyOn(tui, "requestRender").mockImplementation(() => {});
@@ -94,23 +88,6 @@ function runtimeStub() {
 			key: "",
 		})),
 		logout: vi.fn(async (_providerId: string) => {}),
-	};
-}
-
-/** A catalog model that exists only in the refreshed remote overlay, never in the bundled catalog. */
-function remoteCatalogModel(overrides: Partial<Model<Api>> = {}): Model<Api> {
-	return {
-		id: "deepseek-v5",
-		name: "DeepSeek V5",
-		api: "openai-completions",
-		provider: "deepseek",
-		baseUrl: "https://api.deepseek.com",
-		reasoning: true,
-		input: ["text", "image"],
-		cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 999000,
-		maxTokens: 64000,
-		...overrides,
 	};
 }
 
@@ -548,20 +525,6 @@ describe("provider editor interactions", () => {
 		screen.dispose();
 	});
 
-	test("cannot unset the API while a custom model inherits it", async () => {
-		const { screen } = editor();
-		screen.handleInput("\x1b[C"); // Authentication
-		screen.handleInput("\x1b[B");
-		screen.handleInput("\x1b[B"); // API Type row
-		screen.handleInput("\r"); // open the radio sub-page
-		for (let step = 0; step < 3; step++) screen.handleInput("\x1b[A"); // not set
-		screen.handleInput("\r");
-		await store.flush();
-		expect(store.getProvider("cpa")?.api).toBe("openai-completions");
-		expect(render(screen)).toContain("model-level API");
-		screen.dispose();
-	});
-
 	test("the Authentication page groups connection fields and opens the API radio", async () => {
 		const { screen } = editor();
 		screen.handleInput("\x1b[C"); // focus the Authentication pane
@@ -606,6 +569,7 @@ describe("provider editor interactions", () => {
 		for (let step = 0; step < 3; step++) pane.handleInput("\x1b[A"); // not set
 		pane.handleInput("\r");
 		expect(render(pane)).toContain('"m2"');
+		expect(render(pane)).toContain("model-level API");
 		expect(store.getProvider("cpa")?.api).toBe("openai-completions");
 	});
 
@@ -763,11 +727,18 @@ describe("provider editor interactions", () => {
 		);
 		const { screen } = editor();
 		screen.handleInput("\x1b[B"); // Fetch models row
-		screen.handleInput("\x1b[C");
+		const preview = screen.render(120).join("\n");
+		expect(preview).toContain("· from https://old.example");
+		expect(preview).not.toContain(theme.fg("accent", "Fetch models ·")); // preview carries no marker
+		screen.handleInput("\x1b[C"); // focus the pane without firing
 		expect(render(screen)).toContain("· from https://old.example"); // idle, no request fired
 		expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+		const focused = screen.render(120).join("\n");
+		expect(focused).toContain(theme.fg("accent", "Fetch models")); // the idle row lights up
+		expect(focused).toContain("back to list");
 		screen.handleInput("\r");
 		await vi.waitFor(() => expect(render(screen)).toContain("remote-1"));
+		expect(vi.mocked(fetch)).toHaveBeenCalledOnce();
 		screen.handleInput("\x1b"); // discard results → left focus
 		screen.handleInput("\x1b[B");
 		screen.handleInput("\x1b[B"); // + Add model
@@ -778,27 +749,6 @@ describe("provider editor interactions", () => {
 		expect(render(screen)).toContain("New model");
 		expect(render(screen)).toContain("enter save"); // the draft opens with its id field editing
 		expect(render(screen)).not.toContain("back to list"); // ← moves the text cursor there
-		screen.dispose();
-	});
-
-	test("→ on the fetch row lights the idle action row; Enter on it starts the request", async () => {
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () => new Response(JSON.stringify({ data: [{ id: "remote-1" }] }))),
-		);
-		const { screen } = editor();
-		screen.handleInput("\x1b[B"); // Fetch models row
-		const preview = screen.render(120).join("\n");
-		expect(preview).toContain("· from https://old.example");
-		expect(preview).not.toContain(theme.fg("accent", "Fetch models ·")); // preview carries no marker
-		screen.handleInput("\x1b[C"); // focus the pane without firing
-		expect(vi.mocked(fetch)).not.toHaveBeenCalled();
-		const focused = screen.render(120).join("\n");
-		expect(focused).toContain(theme.fg("accent", "Fetch models")); // the idle row lights up
-		expect(focused).toContain("back to list");
-		screen.handleInput("\r"); // Enter on the idle row fires
-		await vi.waitFor(() => expect(render(screen)).toContain("remote-1"));
-		expect(vi.mocked(fetch)).toHaveBeenCalledOnce();
 		screen.dispose();
 	});
 
@@ -832,6 +782,7 @@ describe("provider editor interactions", () => {
 		await vi.waitFor(() => expect(render(pane)).toContain("new-model"));
 		pane.handleInput("\r");
 		await vi.waitFor(() => expect(imported).toEqual([["new-model"]]));
+		await vi.waitFor(() => expect(host.setFetchStatus).toHaveBeenLastCalledWith("· 1 imported"));
 		await vi.waitFor(() => expect(host.popPane).toHaveBeenCalledOnce());
 		expect(render(pane)).not.toContain("Importing");
 		pane.dispose();
@@ -903,18 +854,6 @@ describe("provider editor interactions", () => {
 		pane.handleInput("\r");
 		expect(importModels).not.toHaveBeenCalled();
 		expect(host.popPane).not.toHaveBeenCalled(); // results stay open; only Esc discards
-		pane.dispose();
-	});
-
-	test("the Fetch models row counts what was imported, not the provider total", async () => {
-		const { host } = hostFixture();
-		host.importModels = vi.fn(async () => undefined);
-		const pane = new FetchModelsPane(host);
-		pane.setFocused(true);
-		pane.start();
-		await vi.waitFor(() => expect(render(pane)).toContain("new-model"));
-		pane.handleInput("\r"); // nothing checked: imports the highlighted row
-		await vi.waitFor(() => expect(host.setFetchStatus).toHaveBeenLastCalledWith("· 1 imported"));
 		pane.dispose();
 	});
 
@@ -1049,7 +988,6 @@ describe("provider fixed layout", () => {
 		const initial = stripAnsi(list.render(120).join("\n"));
 		expect(initial).toContain("Providers");
 		expect(initial).not.toContain("models.json");
-		expect(initial).not.toContain("1 model");
 		expect(initial).not.toContain("openai-completions");
 		expect(list.render(120).length).toBe(FRAME);
 		list.handleInput("zzz"); // filter to no match
@@ -1495,7 +1433,7 @@ describe("built-in providers", () => {
 
 	test("a catalog model that only arrived via the refreshed overlay is listed and editable", async () => {
 		const runtime = runtimeStub();
-		runtime.getCatalogModels.mockImplementation((id: string) => (id === "deepseek" ? [remoteCatalogModel()] : []));
+		runtime.getCatalogModels.mockImplementation((id: string) => (id === "deepseek" ? [providerCatalogModel()] : []));
 		store.ensureProviderView("deepseek");
 		const { screen } = editor("deepseek", runtime);
 		expect(render(screen)).toContain("Built-in models · 1");
@@ -1524,7 +1462,7 @@ describe("built-in providers", () => {
 		runtime.refresh.mockClear();
 		screen.handleInput("\x1b[B"); // Built-in models
 		screen.handleInput("\r");
-		catalog = [remoteCatalogModel()];
+		catalog = [providerCatalogModel()];
 		screen.handleInput("\x1br"); // alt+r: refresh now
 		await vi.waitFor(() => expect(render(screen)).toContain("deepseek-v5"));
 		expect(runtime.refresh).toHaveBeenCalledWith(
@@ -1537,8 +1475,8 @@ describe("built-in providers", () => {
 
 	test("a catalog refresh landing while an override page is open updates its built-in values", async () => {
 		const runtime = runtimeStub();
-		let catalog: readonly Model<Api>[] = [remoteCatalogModel({ contextWindow: 111000, maxTokens: 11000 })];
-		const refreshed: readonly Model<Api>[] = [remoteCatalogModel({ contextWindow: 222000, maxTokens: 22000 })];
+		let catalog: readonly Model<Api>[] = [providerCatalogModel({ contextWindow: 111000, maxTokens: 11000 })];
+		const refreshed: readonly Model<Api>[] = [providerCatalogModel({ contextWindow: 222000, maxTokens: 22000 })];
 		runtime.getCatalogModels.mockImplementation((id: string) => (id === "deepseek" ? catalog : []));
 		runtime.refresh.mockImplementation(async () => {
 			catalog = refreshed;

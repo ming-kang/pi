@@ -5,8 +5,6 @@ import {
 	type ToolExecutionOptions,
 } from "../../src/modes/interactive/components/tool-execution.ts";
 
-export type { ToolExecutionOptions };
-
 /** Construct the native component with the same default presentation shell as the interactive chat. */
 export class ToolExecutionComponent extends NativeToolExecutionComponent {
 	constructor(

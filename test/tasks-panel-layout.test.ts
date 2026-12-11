@@ -275,12 +275,15 @@ describe("task panel navigation, notices and targets", () => {
 	});
 
 	it("scrolls the pane under the pointer in wide mode and ignores the wheel on the footer", async () => {
-		const h = harness([backgroundTask("build")], { width: 120 });
+		const h = harness([backgroundTask("build"), backgroundTask("check")], { width: 120 });
 		await vi.advanceTimersByTimeAsync(0);
 		h.menu.handleMouse(mouse(100, 29, { type: "wheel", button: "none", wheelDelta: -3 }));
 		expect(h.frame()).not.toContain("Browsing");
 		h.menu.handleMouse(mouse(100, 10, { type: "wheel", button: "none", wheelDelta: -3 }));
 		expect(h.frame()).toContain("Browsing");
+		// Wheel scrolling does not take keyboard focus.
+		h.menu.handleInput("\x1b[B");
+		expect(h.state.selectedId).toBe("check");
 	});
 
 	it("focuses the pane that was clicked in wide mode", () => {

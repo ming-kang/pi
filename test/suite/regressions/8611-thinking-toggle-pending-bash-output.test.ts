@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, test, vi } from "vitest";
 import { InteractiveMode } from "../../../src/modes/interactive/interactive-mode.ts";
 import { initTheme } from "../../../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../../../src/utils/ansi.ts";
-import { ToolExecutionComponent } from "../tool-execution.ts";
+import { ToolExecutionComponent } from "../../helpers/tool-execution.ts";
 
 type UpdateThinkingBlockVisibility = (this: { chatContainer: Container; ui: TUI }) => void;
 

@@ -7,7 +7,7 @@ import { codemodeRenderers } from "../src/extensions/codemode/renderer.ts";
 import type { CodemodeToolDetails } from "../src/extensions/codemode/tool.ts";
 import { keyHint, keyText } from "../src/modes/interactive/components/keybinding-hints.ts";
 import { initTheme, theme } from "../src/modes/interactive/theme/theme.ts";
-import { ToolExecutionComponent } from "./suite/tool-execution.ts";
+import { ToolExecutionComponent } from "./helpers/tool-execution.ts";
 
 function render(
 	result: AgentToolResult<CodemodeToolDetails | undefined>,

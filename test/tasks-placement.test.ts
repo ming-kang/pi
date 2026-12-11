@@ -1,54 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskRuntime } from "../src/core/tasks/runtime.ts";
-import type { TaskCompletion, TaskControl, TaskExecution } from "../src/core/tasks/types.ts";
+import type { TaskCompletion, TaskControl } from "../src/core/tasks/types.ts";
+import { closeTrackedServices, deferred, job, result, service, tick } from "./tasks-runtime-fixture.ts";
 import { settleTask } from "./tasks-settle.ts";
 
-const result = (text = "done") => ({ content: [{ type: "text" as const, text }], details: { ok: true } });
-const tick = async () => {
-	for (let i = 0; i < 8; i++) await Promise.resolve();
-};
-function deferred<T>() {
-	let resolve!: (value: T) => void;
-	let reject!: (reason: unknown) => void;
-	const promise = new Promise<T>((yes, no) => {
-		resolve = yes;
-		reject = no;
-	});
-	return { promise, resolve, reject };
-}
-function job(overrides: Partial<TaskExecution<{ ok: boolean }>> = {}) {
-	const completion = deferred<TaskCompletion<{ ok: boolean }>>();
-	let control!: TaskControl<{ ok: boolean }>;
-	const run = vi.fn((next: TaskControl<{ ok: boolean }>) => {
-		control = next;
-		next.accept();
-		return completion.promise;
-	});
-	const execution: TaskExecution<{ ok: boolean }> = {
-		kind: "bash",
-		title: "test",
-		toolCallId: "call",
-		run,
-		...overrides,
-	};
-	return {
-		execution,
-		run,
-		completion,
-		get control() {
-			return control;
-		},
-	};
-}
 const lane = { key: "agent", limit: 1 };
-const services: TaskRuntime[] = [];
-function service(options: ConstructorParameters<typeof TaskRuntime>[0] = {}) {
-	const instance = new TaskRuntime({ enabled: true, ...options });
-	services.push(instance);
-	return instance;
-}
 afterEach(() => {
-	for (const instance of services.splice(0)) instance.close();
+	closeTrackedServices();
 });
 
 describe("task placement, display and lanes", () => {
@@ -183,8 +141,7 @@ describe("task placement, display and lanes", () => {
 	});
 
 	it("evicts settled background records of a standalone runtime, so waited-on work never exhausts admission", async () => {
-		const runtime = new TaskRuntime({ enabled: true, maxBackground: 1, maxHistory: 1 });
-		services.push(runtime);
+		const runtime = service({ maxBackground: 1, maxHistory: 1 });
 		for (let i = 0; i < 20; i++) {
 			await runtime.execute({
 				kind: "probe",

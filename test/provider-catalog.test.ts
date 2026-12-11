@@ -9,6 +9,7 @@ import {
 	isBuiltinProviderId,
 	matchBuiltinModels,
 } from "../src/extensions/provider/catalog.ts";
+import { providerCatalogModel } from "./helpers/provider-model.ts";
 
 describe("provider builtin catalog", () => {
 	test("builds the index lazily from the raw builtin catalog", () => {
@@ -62,18 +63,7 @@ describe("provider builtin catalog", () => {
 		expect(builtinDefaults("definitely-not-a-provider")).toEqual({});
 	});
 
-	const remoteOnly = {
-		id: "deepseek-v5",
-		name: "DeepSeek V5",
-		api: "openai-completions",
-		provider: "deepseek",
-		baseUrl: "https://api.deepseek.com",
-		reasoning: true,
-		input: ["text"],
-		cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 999000,
-		maxTokens: 64000,
-	} as unknown as Model<Api>;
+	const remoteOnly = providerCatalogModel({ input: ["text"] });
 
 	test("the effective catalog prefers the runtime overlay and falls back to the bundled catalog", () => {
 		let resolved: readonly Model<Api>[] = [];

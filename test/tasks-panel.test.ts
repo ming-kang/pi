@@ -585,11 +585,18 @@ describe("task panel views", () => {
 	it("animates without extra log reads and stops animation after settlement", async () => {
 		const h = harness([task("one")]);
 		await vi.advanceTimersByTimeAsync(0);
-		const reads = h.host.read.mock.calls.length;
+		const before = h.frame(),
+			reads = h.host.read.mock.calls.length,
+			lists = h.host.list.mock.calls.length;
 		h.tui.requestRender.mockClear();
-		await vi.advanceTimersByTimeAsync(600);
+		await vi.advanceTimersByTimeAsync(360);
+		expect(h.frame()).not.toBe(before);
+		expect(h.host.read).toHaveBeenCalledTimes(reads);
+		expect(h.host.list).toHaveBeenCalledTimes(lists);
+		await vi.advanceTimersByTimeAsync(240);
 		expect(h.tui.requestRender.mock.calls.length).toBeGreaterThan(2);
 		expect(h.host.read).toHaveBeenCalledTimes(reads);
+		expect(h.host.list).toHaveBeenCalledTimes(lists);
 		h.tasks[0]!.status = "completed";
 		h.tasks[0]!.endedAt = Date.now();
 		h.change();
@@ -743,14 +750,6 @@ describe("task panel interaction", () => {
 		h.menu.handleInput("\x1b[B");
 		h.menu.handleInput("\r");
 		expect(h.host.kill).not.toHaveBeenCalled();
-	});
-	it("scrolls the hovered output without taking keyboard focus", async () => {
-		const h = harness([backgroundTask("build"), backgroundTask("check")], { width: 120 });
-		await vi.advanceTimersByTimeAsync(0);
-		h.menu.handleMouse(mouse(70, 10, { type: "wheel", button: "none", wheelDelta: -3 }));
-		expect(h.frame()).toContain("Browsing");
-		h.menu.handleInput("\x1b[B");
-		expect(h.state.selectedId).toBe("check");
 	});
 	it("locates a search candidate by click and clears the query", () => {
 		const h = harness([backgroundTask("build"), backgroundTask("check")], { width: 120 });
@@ -985,17 +984,6 @@ describe("task panel interaction", () => {
 		h.menu.handleInput("\x1b[D");
 		h.menu.handleMouse(mouse(70, 10, { type: "wheel", button: "none", wheelDelta: -3 }));
 		expect(h.frame()).toContain("Browsing");
-	});
-	it("animates the visible marker without cloning task history or reading logs on each frame", async () => {
-		const h = harness([backgroundTask("build")], { width: 120 });
-		await vi.advanceTimersByTimeAsync(0);
-		const before = h.frame(),
-			reads = h.host.read.mock.calls.length,
-			lists = h.host.list.mock.calls.length;
-		await vi.advanceTimersByTimeAsync(360);
-		expect(h.frame()).not.toBe(before);
-		expect(h.host.read).toHaveBeenCalledTimes(reads);
-		expect(h.host.list).toHaveBeenCalledTimes(lists);
 	});
 	it("shows explicit empty output and bounded preview size", async () => {
 		const h = harness([backgroundTask("build")], { width: 120 });

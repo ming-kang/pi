@@ -6,7 +6,7 @@ import { openAgentSettings, readAgentSettings, resolveAgentConfiguration } from 
 import { AgentSettingsHost } from "../src/extensions/agent/settings-host.ts";
 import { initTheme, type Theme, theme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
-import { createFakeTui } from "./suite/fake-tui.ts";
+import { createFakeTui } from "./helpers/fake-tui.ts";
 import { createHarness, createTestUiContext, type Harness } from "./suite/harness.ts";
 
 type UiStep = (component: Component) => void;

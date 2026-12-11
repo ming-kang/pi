@@ -102,28 +102,6 @@ describe("public Background management", () => {
 		);
 		expect(() => makeStrictJsonSchema(tool!.parameters)).not.toThrow();
 	});
-	it("lists the session's current tasks when the id is unknown", async () => {
-		let tool: ToolDefinition<typeof tasksSchema, TasksDetails> | undefined;
-		const pi = {
-			on: vi.fn(),
-			registerTool: (value: typeof tool) => {
-				tool = value;
-			},
-			registerMessageRenderer: vi.fn(),
-			registerCommand: vi.fn(),
-		} as unknown as ExtensionAPI;
-		tasksExtension(pi);
-		const h = running();
-		await h.outcome;
-		const id = h.service.list()[0]!.id;
-		const ctx = { tasks: h.service } as unknown as ExtensionToolContext;
-		const failure = tool!.execute("call", { action: "read", taskId: "nope" }, undefined, undefined, ctx);
-		await expect(failure).rejects.toThrow(
-			/No task "nope" in this session\. IDs from other sessions are not valid here\./,
-		);
-		await expect(failure).rejects.toThrow(new RegExp(`Current background tasks:\\n${id} `));
-		h.finish();
-	});
 	it("reads and lists both kinds using the same service", async () => {
 		for (const kind of ["bash", "custom"] as const) {
 			const h = running(kind);
@@ -170,10 +148,25 @@ describe("public Background management", () => {
 		);
 	});
 	it("enriches unknown ids across read and kill with the same listing", async () => {
+		let tool: ToolDefinition<typeof tasksSchema, TasksDetails> | undefined;
+		const pi = {
+			on: vi.fn(),
+			registerTool: (value: typeof tool) => {
+				tool = value;
+			},
+			registerMessageRenderer: vi.fn(),
+			registerCommand: vi.fn(),
+		} as unknown as ExtensionAPI;
+		tasksExtension(pi);
 		const h = running();
 		await h.outcome;
 		const id = h.service.list()[0]!.id;
-		await expect(runRead(h.service, { action: "read", taskId: "nope" })).rejects.toThrow(/Current background tasks:/);
+		const ctx = { tasks: h.service } as unknown as ExtensionToolContext;
+		const failure = tool!.execute("call", { action: "read", taskId: "nope" }, undefined, undefined, ctx);
+		await expect(failure).rejects.toThrow(
+			/No task "nope" in this session\. IDs from other sessions are not valid here\./,
+		);
+		await expect(failure).rejects.toThrow(new RegExp(`Current background tasks:\\n${id} `));
 		expect(() => runKill(h.service, { action: "kill", taskId: "nope" })).toThrow(
 			new RegExp(`No task "nope" in this session[\\s\\S]*${id}`),
 		);
@@ -522,13 +515,14 @@ describe("public Background management", () => {
 		}
 	});
 
-	it("clamps read size to the retained slice limit", async () => {
+	it("floors a tiny read request to a usable slice", async () => {
 		const h = running();
 		await h.outcome;
-		const id = h.service.list()[0]!.id;
-		const read = vi.spyOn(h.service, "read");
-		await runRead(h.service, { action: "read", taskId: id, bytes: 50 * 1024 });
-		expect(read).toHaveBeenCalledWith(id, expect.objectContaining({ bytes: 48 * 1024 }));
+		h.control.publish({
+			result: { content: [{ type: "text", text: "x".repeat(1000) }], details: undefined },
+		});
+		const read = await runRead(h.service, { action: "read", taskId: h.service.list()[0]!.id, bytes: 1 });
+		expect(read.details.sliceBytes).toBe(256);
 		h.finish();
 	});
 	it("bounds list output including oversized titles", async () => {
