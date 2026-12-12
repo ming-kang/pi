@@ -4,6 +4,8 @@ This file records `@astralyn/pi` releases beginning with the first Fork-owned re
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-12
+
 ### Breaking Changes
 
 - Adopted upstream v1.10.0: the `codemode` tool's `reachesTools` now returns no tools, because its scripts wait for tools still arriving through pending namespaces. Extensions that register tools late from a `tool_call` handler should declare the namespace with `pi.registerPendingNamespace()` instead.
