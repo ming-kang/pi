@@ -1,7 +1,7 @@
 {
 	"repository": "earendil-works/pi",
-	"tag": "v1.9.1",
-	"commit": "85d8aa1104042064da11f68c1f77cbd931dbb769",
+	"tag": "v1.10.0",
+	"commit": "23b38e60d3506a7fefc2b31db65e680f4d7a8350",
 	"sourceSubtree": "packages/coding-agent",
-	"sourceTree": "7b10c719751b32764e58579f638f5032693e4f4a"
+	"sourceTree": "86b048d77529f998f06bb2c6f028d7e052196a82"
 }

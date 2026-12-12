@@ -4,6 +4,32 @@ This file records `@astralyn/pi` releases beginning with the first Fork-owned re
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- Adopted upstream v1.10.0: the `codemode` tool's `reachesTools` now returns no tools, because its scripts wait for tools still arriving through pending namespaces. Extensions that register tools late from a `tool_call` handler should declare the namespace with `pi.registerPendingNamespace()` instead.
+
+### Added
+
+- Adopted upstream v1.10.0:
+  - **GPT-6.3 Astra** (`gpt-6.3-astra`) on the `openai` and `openai-codex` providers. It rejects reasoning effort `none` and `minimal`, so thinking level `off` is unavailable.
+  - **llama.cpp thinking levels from the chat template**: models whose template reports effort levels offer exactly those in `/thinking` (Qwen3.8: `low`, `medium`, `xhigh`), and a level turns thinking on even where the server sets `reasoning = off`. See [Thinking levels](docs/llama-cpp.md#thinking-levels).
+  - `pi.registerPendingNamespace(namespace, ready)` and `pi.getPendingNamespaces()` declare a tool namespace whose tools are still coming. Codemode lists it as connecting, and scripts may call its tools before they are registered; the call waits up to a minute. See [extensions](docs/extensions.md#piregisterpendingnamespacenamespace-ready--pigetpendingnamespaces).
+
+### Changed
+
+- Adopted upstream v1.10.0:
+  - Codemode scripts no longer wait for every MCP server they might reach before starting. A server with `codemode` or `deferred` tools that is connecting without tools is a pending namespace, listed in the `codemode` section as connecting, and only calls and lookups that name it wait for it.
+  - The one-time Pi to Radius intro no longer plays on startup, and `/radius` no longer plays it.
+  - Regular-mode rendering of long transcripts reuses unchanged rows above the screen: a frame of a 50,000-line transcript takes about 8 ms instead of 57 ms and holds about 40 MB less. Wrapping, truncation and overlay compositing of non-ASCII text such as Greek and Cyrillic skip `Intl.Segmenter` and are several times faster.
+
+### Fixed
+
+- Adopted upstream v1.10.0 fixes:
+  - After a model switch, the system prompt's `model` section seen by extensions (`before_agent_start`, `ctx.getSystemPrompt()`, `ctx.getSystemPromptOptions()`) names the new model instead of the one from the last reload.
+  - The cache miss notice no longer blames a model switch after cache warming on providers whose served model ID differs from the configured one (e.g. GitHub Copilot `claude-opus-5.5` served as `claude-opus-5-5`).
+  - The same `AGENTS.md` is no longer added to the system prompt twice when reached through a symlink or, on Windows, in different casing. Extension discovery loads a symlinked extension file once, and file edits share one queue for a new file named in different casing on Windows.
+  - Qwen Token Plan models with a thinking toggle (qwen3.8, DeepSeek V4, Kimi K3.1) no longer turn thinking level `off` into `low`, and toggle-only qwen3.6/qwen3.7 models cap thinking with `thinking_budget`.
+
 ## [1.9.1] - 2026-12-11
 
 ### Added
