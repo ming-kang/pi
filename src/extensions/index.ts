@@ -7,6 +7,7 @@ import codemodeExtension from "./codemode/index.ts";
 import deepwikiExtension from "./deepwiki/index.ts";
 import llamaExtension from "./llama/index.ts";
 import mcpExtension from "./mcp/index.ts";
+import openaiAccountsExtension from "./openai-accounts/index.ts";
 import providerExtension from "./provider/index.ts";
 import questionExtension from "./question/index.ts";
 import runSummaryExtension from "./run-summary/index.ts";
@@ -34,6 +35,7 @@ export const builtInExtensions: InlineExtension[] = [
 	{ name: "cached-compaction", factory: cachedCompactionExtension, replaceable: true, builtin: true },
 	{ name: "btw", factory: btwExtension, builtin: true },
 	{ name: "deepwiki", factory: deepwikiExtension, builtin: true },
+	{ name: "openai-accounts", factory: openaiAccountsExtension, builtin: true },
 	{ name: "provider", factory: providerExtension, builtin: true },
 	{ name: "question", factory: questionExtension, builtin: true },
 	{ name: "run-summary", factory: runSummaryExtension, replaceable: true, builtin: true },

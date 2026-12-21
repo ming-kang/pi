@@ -826,6 +826,13 @@ export function defineTool<TParams extends TSchema, TDetails = unknown, TState =
 // Startup/Resource Events
 // ============================================================================
 
+/** Once per loaded runtime, before initial model selection and before session UI is bound. */
+export interface ModelRuntimeEvent
+	extends Pick<ExtensionContext, "modelRuntime" | "getExtensionSettings" | "setExtensionSettings"> {
+	type: "model_runtime";
+	getDeviceId(): string;
+}
+
 export interface ProjectTrustEvent {
 	type: "project_trust";
 	cwd: string;
@@ -1536,6 +1543,7 @@ export function isToolCallEventType(toolName: string, event: ToolCallEvent): boo
 /** Union of all event types */
 export type ExtensionEvent =
 	| ProjectTrustEvent
+	| ModelRuntimeEvent
 	| ResourcesDiscoverEvent
 	| McpServersChangeEvent
 	| SessionEvent
@@ -1755,6 +1763,7 @@ export interface ExtensionAPI {
 	// =========================================================================
 
 	on(event: "project_trust", handler: ProjectTrustHandler): () => void;
+	on(event: "model_runtime", handler: (event: ModelRuntimeEvent) => void | Promise<void>): () => void;
 	on(
 		event: "resources_discover",
 		handler: ExtensionHandler<ResourcesDiscoverEvent, ResourcesDiscoverResult>,

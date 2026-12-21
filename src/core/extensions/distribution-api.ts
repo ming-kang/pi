@@ -6,6 +6,7 @@ import type { TaskLifecycleAction, TaskSnapshot } from "../tasks/types.ts";
 import type { TerminalInputHandler } from "./types.ts";
 
 export type { ContextSnapshot } from "../context-snapshot.ts";
+export type { OAuthPolicy, OAuthRequest } from "../credential-slots.ts";
 export type { ModelRuntime } from "../model-runtime.ts";
 export type {
 	TaskChangeEvent,

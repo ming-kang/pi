@@ -4,6 +4,10 @@ This file records `@astralyn/pi` releases beginning with the first Fork-owned re
 
 ## [Unreleased]
 
+### Added
+
+- **OpenAI ChatGPT multi-account failover**: a new bundled `/openai-accounts` panel manages several ChatGPT accounts on the single native `openai` provider, with per-account aliases, enable/disable, and manual selection. Core credential slots resolve the selected account's credential before OAuth refresh, so a selected account works even when the default is logged out. With auto-switch enabled, a request that hits a ChatGPT subscription usage-limit error before producing any output retries on the next enabled account and still yields a single assistant reply. Explicit API keys, ordinary rate limits, and requests that already produced output are never switched, and a selected account whose credential disappears fails as login-required instead of silently using the default account.
+
 ## [1.11.0] - 2026-12-23
 
 ### Added

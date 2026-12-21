@@ -4,6 +4,7 @@ import type { Model } from "@earendil-works/pi-ai";
 import { getAgentDir } from "../config.ts";
 import { resolvePath } from "../utils/paths.ts";
 import type { SessionStartEvent, ToolDefinition } from "./extensions/index.ts";
+import { initializeModelRuntime } from "./extensions/model-runtime.ts";
 import { ModelRuntime } from "./model-runtime.ts";
 import {
 	DefaultResourceLoader,
@@ -193,6 +194,7 @@ export async function createAgentSessionServices(
 		}
 	}
 	extensionsResult.runtime.pendingVirtualModelRegistrations = [];
+	await initializeModelRuntime(extensionsResult, modelRuntime, settingsManager);
 	await modelRuntime.refresh({ allowNetwork: false });
 	// A warning, like invalid settings: the runtime keeps working without the file's models, and an error would
 	// make the CLI exit.

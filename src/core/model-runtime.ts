@@ -5,6 +5,7 @@ import {
 	type ApiStreamOptions,
 	type AssistantImages,
 	type AssistantMessage,
+	type AssistantMessageEvent,
 	type AssistantMessageEventStream,
 	type AuthCheck,
 	type AuthInteraction,
@@ -71,6 +72,7 @@ import { getAgentDir } from "../config.ts";
 import { operationSignal, raceWithAbortSignal } from "../utils/abort.ts";
 import { AuthStorage as DefaultAuthStorage } from "./auth-storage.ts";
 import { PI_GOOGLE_AI_ULTRA_CLIENT } from "./client-identity.ts";
+import { bindOAuthSlots, credentialKey, credentialSlot, type OAuthPolicy } from "./credential-slots.ts";
 import { type CredentialSummary, summarizeCredential } from "./credential-summary.ts";
 import { ModelConfig } from "./model-config.ts";
 import { FileModelsStore, InMemoryCodingAgentModelsStore } from "./models-store.ts";
@@ -200,6 +202,7 @@ export class ModelRuntime implements Models {
 	private readonly credentialOperations = new Map<string, Promise<unknown>>();
 	/** Aborted by dispose(), so a replaced runtime starts no new OAuth refresh. */
 	private readonly lifetime = new AbortController();
+	private readonly oauthPolicies = new Map<string, OAuthPolicy>();
 
 	private constructor(
 		credentials: RuntimeCredentials,
@@ -348,14 +351,15 @@ export class ModelRuntime implements Models {
 	}
 
 	private async runAvailabilityRefresh(seq: number, errorSeq: number, signal: AbortSignal): Promise<void> {
-		const providers = this.models.getProviders();
+		const models = this.authModels();
+		const providers = models.getProviders();
 		const [available, checks, credentials] = await Promise.all([
-			this.models.getAvailable(undefined, { signal }),
+			models.getAvailable(undefined, { signal }),
 			Promise.all(
 				providers.map(
 					async (provider): Promise<[string, AuthCheck | undefined]> => [
 						provider.id,
-						await this.models.checkAuth(provider.id, { signal }),
+						await this.availabilityAuthCheck(models, provider.id, signal),
 					],
 				),
 			),
@@ -372,7 +376,12 @@ export class ModelRuntime implements Models {
 			all: [...this.models.getModels()],
 			available: [...available],
 			configuredProviders,
-			storedProviders: new Set(credentials.map((entry) => entry.providerId)),
+			storedProviders: new Set(
+				credentials.flatMap(({ providerId }) => {
+					const { provider, slot } = credentialSlot(providerId);
+					return (this.oauthPolicy(provider)?.slot ?? "default") === slot ? [provider] : [];
+				}),
+			),
 			auth,
 		};
 		if (errorSeq === this.availabilityErrorSeq) this.availabilityError = undefined;
@@ -419,10 +428,11 @@ export class ModelRuntime implements Models {
 		this.providerAvailabilitySeq.set(providerId, providerSeq);
 		const errorSeq = ++this.availabilityErrorSeq;
 		try {
+			const models = this.authModels(providerId);
 			const [available, auth, credential] = await Promise.all([
-				this.models.getAvailable(providerId, { signal }),
-				this.models.checkAuth(providerId, { signal }),
-				this.credentials.read(providerId, { signal }),
+				models.getAvailable(providerId, { signal }),
+				this.availabilityAuthCheck(models, providerId, signal),
+				this.credentials.read(this.selectedKey(providerId), { signal }),
 			]);
 			signal.throwIfAborted();
 			if (this.providerAvailabilitySeq.get(providerId) !== providerSeq) return;
@@ -505,22 +515,22 @@ export class ModelRuntime implements Models {
 		providerId?: string,
 		options?: AuthOperationOptions,
 	): Promise<readonly ModelTypeMap[TType][]> {
-		return this.models.getAvailableOfType(type, providerId, options);
+		return this.authModels(providerId).getAvailableOfType(type, providerId, options);
 	}
 
 	getAllAvailable(providerId?: string, options?: AuthOperationOptions): Promise<readonly AnyModel[]> {
-		return this.models.getAllAvailable(providerId, options);
+		return this.authModels(providerId).getAllAvailable(providerId, options);
 	}
 
 	async checkAuth(providerId: string, options?: AuthOperationOptions): Promise<AuthCheck | undefined> {
-		return this.models.checkAuth(providerId, options);
+		return this.authModels(providerId).checkAuth(providerId, options);
 	}
 
 	async getAvailable(providerId?: string, options?: AuthOperationOptions): Promise<readonly Model<Api>[]> {
 		if (providerId) {
 			const errorSeq = ++this.availabilityErrorSeq;
 			try {
-				const available = await this.models.getAvailable(providerId, options);
+				const available = await this.authModels(providerId).getAvailable(providerId, options);
 				if (errorSeq === this.availabilityErrorSeq) this.availabilityError = undefined;
 				return available;
 			} catch (error) {
@@ -595,10 +605,25 @@ export class ModelRuntime implements Models {
 		providerOrModel: string | AnyModel,
 		overrides: ModelRuntimeAuthOverrides = {},
 	): Promise<AuthResult | undefined> {
+		const id = typeof providerOrModel === "string" ? providerOrModel : providerOrModel.provider;
+		const slot =
+			overrides.apiKey === undefined
+				? this.oauthPolicy(id, typeof providerOrModel === "string" ? undefined : providerOrModel)?.slot
+				: undefined;
+		return this.resolveAuth(providerOrModel, overrides, slot);
+	}
+
+	private async resolveAuth(
+		providerOrModel: string | AnyModel,
+		overrides: ModelRuntimeAuthOverrides,
+		slot: string | undefined,
+	): Promise<AuthResult | undefined> {
+		const id = typeof providerOrModel === "string" ? providerOrModel : providerOrModel.provider;
+		const models = slot ? this.slotModels(id, slot) : this.models;
 		// Auth resolution refreshes an expiring OAuth token, so it stops with the runtime.
 		const resolutionOverrides = { ...overrides, signal: this.withLifetime(overrides.signal) };
-		if (typeof providerOrModel === "string") return this.models.getAuth(providerOrModel, resolutionOverrides);
-		const resolution = await this.models.getAuth(providerOrModel, resolutionOverrides);
+		if (typeof providerOrModel === "string") return models.getAuth(providerOrModel, resolutionOverrides);
+		const resolution = await models.getAuth(providerOrModel, resolutionOverrides);
 		if (!resolution) return undefined;
 		const configuredHeaders = resolveConfiguredModelHeaders(
 			providerOrModel,
@@ -700,8 +725,74 @@ export class ModelRuntime implements Models {
 		return signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal;
 	}
 
-	listCredentials(options?: AuthOperationOptions): Promise<readonly CredentialInfo[]> {
-		return this.credentials.list(options);
+	async listCredentials(options?: AuthOperationOptions): Promise<readonly CredentialInfo[]> {
+		return (await this.credentials.list(options)).filter(
+			({ providerId }) => credentialSlot(providerId).slot === "default",
+		);
+	}
+
+	async listCredentialSlots(
+		providerId: string,
+		options?: AuthOperationOptions,
+	): Promise<{ slot: string; type: AuthType }[]> {
+		return (await this.credentials.list(options)).flatMap((entry) => {
+			const { provider, slot } = credentialSlot(entry.providerId);
+			return provider === providerId ? [{ slot, type: entry.type }] : [];
+		});
+	}
+
+	/** Credential policies apply only to native providers, never replacement providers or endpoints. */
+	isNativeProvider(providerId: string): boolean {
+		const builtin = this.defaultBuiltins.get(providerId);
+		return !!builtin && this.getProvider(providerId) === builtin;
+	}
+
+	async setOAuthPolicy(providerId: string, policy: OAuthPolicy | undefined): Promise<void> {
+		const previous = this.oauthPolicies.get(providerId);
+		if (policy) this.oauthPolicies.set(providerId, policy);
+		else this.oauthPolicies.delete(providerId);
+		if (previous || policy?.slot) await this.refreshProviderAvailability(providerId, operationSignal());
+	}
+
+	private oauthPolicy(providerId: string, model?: AnyModel): OAuthPolicy | undefined {
+		const policy = this.oauthPolicies.get(providerId);
+		if (!policy || this.credentials.hasRuntimeApiKey(providerId) || !this.isNativeProvider(providerId))
+			return undefined;
+		if (model && model.baseUrl !== this.getProvider(providerId)?.baseUrl) return undefined;
+		return policy;
+	}
+
+	private selectedKey(providerId: string): string {
+		return credentialKey(providerId, this.oauthPolicy(providerId)?.slot ?? "default");
+	}
+
+	private slotModels(providerId: string, slot: string): Models {
+		return bindOAuthSlots(this.models, this.credentials, new Map([[providerId, slot]]), providerId);
+	}
+
+	private authModels(providerId?: string): Models {
+		if (!this.oauthPolicies.size) return this.models;
+		const slots = new Map<string, string>();
+		for (const id of providerId ? [providerId] : this.oauthPolicies.keys()) {
+			const slot = this.oauthPolicy(id)?.slot;
+			if (slot) slots.set(id, slot);
+		}
+		return bindOAuthSlots(this.models, this.credentials, slots, providerId);
+	}
+
+	/** Availability follows any account that can authenticate: a selected account that merely
+	 * needs re-login must not hide the provider's models, so fall back to the default account.
+	 * Request-level auth never does this; it stays pinned to the selected slot. */
+	private async availabilityAuthCheck(
+		models: Models,
+		providerId: string,
+		signal: AbortSignal,
+	): Promise<AuthCheck | undefined> {
+		const check = await models.checkAuth(providerId, { signal });
+		if (check) return check;
+		const slot = this.oauthPolicy(providerId)?.slot;
+		if (!slot || slot === "default") return undefined;
+		return this.models.checkAuth(providerId, { signal });
 	}
 
 	/** Non-secret summary of the session or stored credential, for settings UIs. */
@@ -709,7 +800,7 @@ export class ModelRuntime implements Models {
 		providerId: string,
 		options?: AuthOperationOptions,
 	): Promise<CredentialSummary | undefined> {
-		const credential = await this.credentials.read(providerId, options);
+		const credential = await this.credentials.read(this.selectedKey(providerId), options);
 		return credential ? summarizeCredential(credential) : undefined;
 	}
 
@@ -736,6 +827,7 @@ export class ModelRuntime implements Models {
 	>(
 		model: TModel,
 		options: TOptions | undefined,
+		slot?: string,
 	): Promise<{
 		provider: Provider;
 		model: TModel;
@@ -743,11 +835,8 @@ export class ModelRuntime implements Models {
 	}> {
 		const provider = this.models.getProvider(model.provider);
 		if (!provider) throw new ModelsError("provider", `Unknown provider: ${model.provider}`);
-		const resolution = await this.getAuth(model, {
-			apiKey: options?.apiKey,
-			env: options?.env,
-			signal: options?.signal,
-		});
+		const overrides = { apiKey: options?.apiKey, env: options?.env, signal: options?.signal };
+		const resolution = slot ? await this.resolveAuth(model, overrides, slot) : await this.getAuth(model, overrides);
 		if (!resolution) throw new ModelsError("auth", `Provider is not configured: ${model.provider}`);
 
 		const { transformHeaders, ...rawProviderOptions } = options ?? {};
@@ -778,25 +867,49 @@ export class ModelRuntime implements Models {
 		};
 	}
 
+	private chatStream(
+		model: Model<Api>,
+		options: StreamOptions | undefined,
+		start: (slot?: string) => Promise<AssistantMessageEventStream>,
+	): AssistantMessageEventStream {
+		return lazyStream(
+			model,
+			async (): Promise<AsyncIterable<AssistantMessageEvent>> => {
+				assertChatModel(model);
+				const policy = options?.apiKey === undefined ? this.oauthPolicy(model.provider, model) : undefined;
+				const slot = policy?.slot;
+				if (!slot || !policy?.stream) return start(slot);
+				return policy.stream({
+					model,
+					slot,
+					signal: options?.signal,
+					attempt: (next) => {
+						options?.signal?.throwIfAborted();
+						if (policy !== this.oauthPolicy(model.provider, model))
+							throw new ModelsError("auth", "Credential policy changed during request");
+						return start(next);
+					},
+				});
+			},
+			undefined,
+			options?.signal,
+		);
+	}
+
 	stream<TApi extends Api>(
 		model: Model<TApi>,
 		context: Context,
 		options?: ModelsApiStreamOptions<TApi>,
 	): AssistantMessageEventStream {
 		const transcript = normalizeContext(context);
-		return lazyStream(
-			model,
-			async () => {
-				assertChatModel(model);
-				const prepared = await this.prepareRequest(
-					model,
-					options as (StreamOptions & ModelsRequestTransforms) | undefined,
-				);
-				return prepared.provider.stream(prepared.model, transcript, prepared.options as ApiStreamOptions<TApi>);
-			},
-			undefined,
-			options?.signal,
-		);
+		return this.chatStream(model, options, async (slot) => {
+			const prepared = await this.prepareRequest(
+				model,
+				options as (StreamOptions & ModelsRequestTransforms) | undefined,
+				slot,
+			);
+			return prepared.provider.stream(prepared.model, transcript, prepared.options as ApiStreamOptions<TApi>);
+		});
 	}
 
 	complete<TApi extends Api>(
@@ -834,16 +947,10 @@ export class ModelRuntime implements Models {
 				options?.signal,
 			);
 		}
-		return lazyStream(
-			model,
-			async () => {
-				assertChatModel(model);
-				const prepared = await this.prepareRequest(model, options);
-				return prepared.provider.streamSimple(prepared.model, transcript, prepared.options as SimpleStreamOptions);
-			},
-			undefined,
-			options?.signal,
-		);
+		return this.chatStream(model, options, async (slot) => {
+			const prepared = await this.prepareRequest(model, options, slot);
+			return prepared.provider.streamSimple(prepared.model, transcript, prepared.options as SimpleStreamOptions);
+		});
 	}
 
 	completeSimple(model: Model<Api>, context: Context, options?: ModelsSimpleStreamOptions): Promise<AssistantMessage> {
@@ -930,20 +1037,26 @@ export class ModelRuntime implements Models {
 		providerId: string,
 		type: AuthType,
 		interaction: AuthInteraction,
-		options?: LoginOptions,
+		options?: LoginOptions & { slot?: string },
 	): Promise<Credential> {
 		const signal = operationSignal(interaction.signal);
 		return this.enqueueCredentialOperation(providerId, signal, async () => {
-			const credential = await this.models.login(providerId, type, { ...interaction, signal }, options);
+			const { slot = "default", ...loginOptions } = options ?? {};
+			const models = slot === "default" ? this.models : this.slotModels(providerId, slot);
+			const credential = await models.login(providerId, type, { ...interaction, signal }, loginOptions);
+			if (slot === "default") await this.oauthPolicies.get(providerId)?.onDefaultChange?.(type);
 			await this.synchronizeCredentialState(providerId, "login", credential, signal);
 			return credential;
 		});
 	}
 
-	logout(providerId: string, options: AuthOperationOptions = {}): Promise<void> {
+	logout(providerId: string, options: AuthOperationOptions & { slot?: string } = {}): Promise<void> {
 		const signal = operationSignal(options.signal);
 		return this.enqueueCredentialOperation(providerId, signal, async () => {
-			await this.models.logout(providerId, { signal });
+			const slot = options.slot ?? "default";
+			const models = slot === "default" ? this.models : this.slotModels(providerId, slot);
+			await models.logout(providerId, { signal });
+			if (slot === "default") await this.oauthPolicies.get(providerId)?.onDefaultChange?.(undefined);
 			await this.synchronizeCredentialState(providerId, "logout", undefined, signal);
 		});
 	}

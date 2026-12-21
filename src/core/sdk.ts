@@ -12,6 +12,7 @@ import { getClientIdentity } from "./client-identity.ts";
 import { ContextSnapshotCapture } from "./context-snapshot.ts";
 import { DEFAULT_THINKING_LEVEL } from "./defaults.ts";
 import type { ExtensionRunner, LoadExtensionsResult, SessionStartEvent, ToolDefinition } from "./extensions/index.ts";
+import { initializeModelRuntime } from "./extensions/model-runtime.ts";
 import { createToolNameMatcher } from "./mcp-servers.ts";
 import { convertToLlm } from "./messages.ts";
 import { findInitialModel } from "./model-resolver.ts";
@@ -209,6 +210,9 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		await resourceLoader.reload();
 		time("resourceLoader.reload");
 	}
+
+	const extensionsResult = resourceLoader.getExtensions();
+	await initializeModelRuntime(extensionsResult, modelRuntime, settingsManager);
 
 	// Check if session has existing data to restore
 	const existingSession = sessionManager.buildSessionContext();
@@ -473,8 +477,6 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 	});
 	// After the session's own request projections, so the recorded prefix is what providers receive.
 	contextSource.install(agent);
-
-	const extensionsResult = resourceLoader.getExtensions();
 
 	return {
 		session,

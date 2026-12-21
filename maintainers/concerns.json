@@ -786,6 +786,42 @@
 				"test/export-html-skill-block.test.ts"
 			],
 			"watch": "Upstream supports inline /skill autocomplete and multiple skill invocations in a single prompt."
+		},
+		{
+			"id": "openai-accounts",
+			"why": "Core credential slots let one provider resolve a request-scoped credential among several stored accounts; the bundled /openai-accounts panel fails over between ChatGPT accounts on subscription usage-limit errors.",
+			"paths": [
+				{
+					"path": "src/core/model-runtime.ts",
+					"rewrite": "ModelRuntime selects a request-scoped credential slot before OAuth resolution and refresh, wraps native streams for extension failover, and keeps provider availability tied to any usable account rather than only the selected slot."
+				},
+				{
+					"path": "src/core/extensions/types.ts"
+				},
+				{
+					"path": "src/core/extensions/index.ts"
+				},
+				{
+					"path": "src/core/agent-session.ts"
+				},
+				{
+					"path": "src/core/agent-session-services.ts"
+				},
+				{
+					"path": "src/core/sdk.ts"
+				},
+				{
+					"path": "src/extensions/index.ts"
+				},
+				{
+					"path": "src/index.ts"
+				}
+			],
+			"tests": [
+				"test/credential-slots.test.ts",
+				"test/openai-accounts.test.ts"
+			],
+			"watch": "Upstream ModelRuntime auth flow: slot selection must stay ahead of OAuth resolution and refresh, and provider availability must tolerate a selected account that needs re-login."
 		}
 	]
 }
