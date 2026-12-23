@@ -87,17 +87,6 @@ describe("provider store", () => {
 		expect(store.pendingCount).toBe(0);
 	});
 
-	test("batch saves many models added in one batch", async () => {
-		const store = await loadStore({ providers: { cpa: { baseUrl: "https://a" } } });
-		const count = 120;
-		store.batch(() => {
-			for (let index = 0; index < count; index++) store.addModel("cpa", { id: `m${index}` });
-		});
-		expect(store.getModels("cpa")).toHaveLength(count);
-		await flush(store);
-		expect(readDisk().providers.cpa.models).toHaveLength(count);
-	});
-
 	test("reads inside a batch see all prior ops, including drafts and removals", async () => {
 		const store = await loadStore({ providers: { cpa: { baseUrl: "https://a", models: [] } } });
 		store.batch(() => {

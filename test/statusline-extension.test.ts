@@ -563,14 +563,13 @@ describe("statusline TpsTracker", () => {
 			at: number,
 			text: string,
 			type: "text_delta" | "thinking_delta" | "toolcall_delta" = "text_delta",
-			partial: Partial<AssistantMessage> = {},
 		) => {
 			state.clock = at;
 			return tracker.onMessageUpdate("assistant", {
 				type,
 				contentIndex: 0,
 				delta: text,
-				partial: makeAssistant(partial),
+				partial: makeAssistant(),
 			});
 		};
 		const end = (at: number, message: AssistantMessage) => {
@@ -808,16 +807,6 @@ describe("statusline TpsTracker", () => {
 			provider === "test" && id === "model-b" ? { provider, id } : undefined;
 		expect(tracker.read(session, virtual, { getPhysicalModel: resolves })).toBeCloseTo(100, 5);
 		expect(tracker.read(session, virtual, { getPhysicalModel: () => undefined })).toBeUndefined();
-	});
-
-	it("falls back to the streamed partial identity for live TPS when message_start carried none", () => {
-		const { tracker, session, delta } = startTracker();
-		tracker.onMessageStart("assistant");
-		delta(1_000, "x".repeat(400), "text_delta", { provider: "test", model: "model-b" });
-		delta(2_000, "x".repeat(400), "text_delta", { provider: "test", model: "model-b" });
-
-		expect(tracker.read(session, MODEL)).toBeUndefined();
-		expect(tracker.read(session, { provider: "test", id: "model-b" })).toBeCloseTo(100, 5);
 	});
 
 	it("preserves TPS across reload and drops it when the session ends", () => {

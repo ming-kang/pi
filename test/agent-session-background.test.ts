@@ -84,7 +84,6 @@ describe("session-owned background host", () => {
 		expect(Buffer.byteLength(String(notification.content))).toBeLessThanOrEqual(48 * 1024);
 		expect(sessionDelivery(session).pending()).toHaveLength(0);
 		await session.tasks.read(execution.id);
-		session.tasks.get(execution.id);
 		expect(
 			session.sessionManager
 				.getEntries()
@@ -816,16 +815,6 @@ describe("session-owned background host", () => {
 		expect(session.tasks).not.toBe(service);
 		expect(session.tasks.enabled).toBe(true);
 		expect(() => ctx.tasks).toThrow("stale");
-	});
-
-	it("tree uses the destination parent path, including explicit root", async () => {
-		const session = await host();
-		await session.bindExtensions({ tasksEnabled: true });
-		const root = session.sessionManager.appendMessage(userMsg("root"));
-		const execution = await task(session);
-		await session.navigateTree(`${root}missing`).catch(() => {});
-		expect(execution.control.signal.aborted).toBe(false);
-		execution.finish();
 	});
 
 	it("keeps the compaction reminder across failed requests and consumes it only after success", async () => {

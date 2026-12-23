@@ -59,9 +59,6 @@ type RenderSessionContextThis = {
 	maybeShowAssistantDiagnostics(message: AssistantMessage): void;
 	addMessageToChat(message: AgentMessage, options?: { populateHistory?: boolean }): void;
 	renderSessionItems: RenderSessionItems;
-	clearPendingTools(): void;
-	createToolExecutionComponent(toolName: string, toolCallId: string, args: unknown): ToolExecutionComponent;
-	appendToolExecutionComponent(component: ToolExecutionComponent): void;
 };
 
 type RenderSessionEntries = (
@@ -94,19 +91,6 @@ function createFakeInteractiveModeThis(renderers?: ToolRenderers): RenderSession
 		maybeShowAssistantDiagnostics: vi.fn(),
 		renderSessionItems: (InteractiveMode.prototype as unknown as { renderSessionItems: RenderSessionItems })
 			.renderSessionItems,
-		clearPendingTools: (
-			InteractiveMode.prototype as unknown as { clearPendingTools(this: RenderSessionContextThis): void }
-		).clearPendingTools,
-		createToolExecutionComponent: (
-			InteractiveMode.prototype as unknown as {
-				createToolExecutionComponent(toolName: string, toolCallId: string, args: unknown): ToolExecutionComponent;
-			}
-		).createToolExecutionComponent,
-		appendToolExecutionComponent: (
-			InteractiveMode.prototype as unknown as {
-				appendToolExecutionComponent(component: ToolExecutionComponent): void;
-			}
-		).appendToolExecutionComponent,
 		addMessageToChat(message: AgentMessage) {
 			chatContainer.addChild(new Text(message.role, 0, 0));
 		},

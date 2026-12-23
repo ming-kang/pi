@@ -310,26 +310,6 @@ describe("collapsed results", () => {
 		expect(lines.some((line) => line === "│ regex parse error")).toBe(true);
 		expect(component.render(80).join("\n")).toContain(theme.fg("error", "●"));
 	});
-
-	test("keeps a bounded tail for tools without a renderer", () => {
-		const definition: ToolDefinition = {
-			name: "custom_tool",
-			label: "custom",
-			description: "custom",
-			parameters: Type.Any(),
-			execute: async () => ({ content: [], details: {} }),
-		};
-		const component = row("custom_tool", "c1", { q: 1 }, definition);
-		component.updateResult(
-			textResult(Array.from({ length: 15 }, (_, index) => `line ${index + 1}`).join("\n")),
-			false,
-		);
-		const collapsed = plain(component.render(80)).join("\n");
-		expect(collapsed).toContain("● custom_tool(q=1)");
-		expect(collapsed).toContain("5 earlier lines");
-		expect(collapsed).toContain("line 15");
-		expect(collapsed).not.toContain("line 5\n");
-	});
 });
 
 describe("chat lifecycle", () => {

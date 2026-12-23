@@ -856,7 +856,7 @@ describe("bounded UTF-8 output", () => {
 
 	it("reads a bounded file slice, reports failures, and never unlinks executor-owned files", async () => {
 		const dir = await mkdtemp(join(tmpdir(), "pi-task-output-"));
-		const path = join(dir, "legacy-foreground.log");
+		const path = join(dir, "executor-owned.log");
 		try {
 			await writeFile(path, "x".repeat(200_000));
 			const bg = service({ maxHistory: 0 });
@@ -867,9 +867,12 @@ describe("bounded UTF-8 output", () => {
 			expect(output.totalBytes).toBe(200_000);
 			expect(output.truncated).toBe(true);
 			expect(Buffer.byteLength(output.text)).toBe(TASK_RESULT_BYTES);
-			item.control.attachOutput(join(dir, "missing"));
-			expect((await bg.read(item.control.id)).readError).toContain("Output could not be read");
-			item.control.attachOutput(path);
+			const missing = job();
+			const missingCall = bg.execute(missing.execution);
+			missing.control.attachOutput(join(dir, "missing"));
+			expect((await bg.read(missing.control.id)).readError).toContain("Output could not be read");
+			missing.completion.resolve({ result: result() });
+			await missingCall;
 			item.completion.resolve({ result: result() });
 			await call;
 			await bg.shutdown();

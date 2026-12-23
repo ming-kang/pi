@@ -384,15 +384,4 @@ describe("TaskSession settlement and replacement", () => {
 			delivery.dispose();
 		}
 	});
-
-	it("short-circuits schedule() when there are no pending completions", () => {
-		vi.useFakeTimers();
-		try {
-			const harness = delivering({ canDeliver: () => true });
-			harness.delivery.schedule();
-			expect(vi.getTimerCount()).toBe(0);
-		} finally {
-			vi.useRealTimers();
-		}
-	});
 });

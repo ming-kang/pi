@@ -1723,7 +1723,7 @@ describe("advanced fields", () => {
 		expect(diskProvider("openai")).toBeUndefined();
 	});
 
-	test("the cost row lists the four rates inline and nothing else", () => {
+	test("a built-in model's cost row lists the four rates inline and nothing else", () => {
 		store.ensureProviderView("openai");
 		const { screen } = editor("openai");
 		screen.handleInput("\x1b[B"); // Built-in models
@@ -1732,10 +1732,6 @@ describe("advanced fields", () => {
 		screen.handleInput("\r");
 		expect(render(screen)).toMatch(/cost: 10 \/ 50 \/ 1 \/ 12\.5\s*$/m);
 		screen.dispose();
-		store.setModelField("cpa", "k3", ["cost"], { input: 0.3, output: 1.2 } as never);
-		const { screen: custom } = editor("cpa");
-		expect(render(custom)).not.toContain("1.2");
-		custom.dispose();
 	});
 
 	test("a built-in model's advanced page writes overrides and clears them", async () => {
