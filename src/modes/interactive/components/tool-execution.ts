@@ -54,6 +54,8 @@ export class ToolExecutionComponent extends Container {
 	private contentTextRegion: MouseRegion;
 	private selfRenderContainer: Container;
 	private selfRenderHeight = 0;
+	// Self-rendered output for the content lines it was built from, so an unchanged tool returns the same array.
+	private selfLines?: { source: readonly string[]; gap: number; lines: readonly string[] };
 	private callRendererComponent?: Component;
 	private resultRendererComponent?: Component;
 	private rendererState: any = {};
@@ -318,6 +320,7 @@ export class ToolExecutionComponent extends Container {
 	override render(width: number): readonly string[] {
 		if (this.argsPending) this.updateDisplay();
 		if (this.hideComponent) {
+			this.selfLines = undefined;
 			return [];
 		}
 
@@ -327,7 +330,17 @@ export class ToolExecutionComponent extends Container {
 			const leadingLines = contentLines.length > 0 ? this.gap.render(width) : [];
 			this.selfRenderOffset = leadingLines.length;
 			if (contentLines.length === 0 && this.imageComponents.length === 0) {
+				this.selfLines = undefined;
 				return [];
+			}
+			// The chat can change the leading gap while the content stays the same.
+			const gap = leadingLines.length;
+			if (
+				this.imageComponents.length === 0 &&
+				this.selfLines?.source === contentLines &&
+				this.selfLines.gap === gap
+			) {
+				return this.selfLines.lines;
 			}
 
 			const lines: string[] = [];
@@ -344,6 +357,8 @@ export class ToolExecutionComponent extends Container {
 					lines.push(...imageComponent.render(width));
 				}
 			}
+			// Image lines depend on the image components, not on contentLines, so they are not kept.
+			this.selfLines = this.imageComponents.length === 0 ? { source: contentLines, gap, lines } : undefined;
 			return lines;
 		}
 

@@ -1,7 +1,8 @@
 /** Owns edits and refresh tracking; model handles keep persistence out of panes. */
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { ModelsJsonModel, ModelsJsonModelOverride } from "../../core/model-config.ts";
+import type { ModelsJsonModelOverride } from "../../core/model-config.ts";
 import { builtinModelFields, type CatalogResolver, isBuiltinProviderId } from "./catalog.ts";
+import type { ChatModelEntry } from "./configuration.ts";
 import { effectiveModelSettings, hasProviderSettings } from "./configuration.ts";
 import { DELETE, getPath, isPlainObject, setPath } from "./json-fields.ts";
 import type { RefreshCoordinator } from "./refresh.ts";
@@ -14,10 +15,10 @@ import type { ModelsJsonStore } from "./store.ts";
  * field falls back to.
  */
 export interface FieldsHandle {
-	read(): Partial<ModelsJsonModel>;
+	read(): Partial<ChatModelEntry>;
 	own(): ModelsJsonModelOverride;
 	/** The built-in values beneath own(); undefined when nothing is inherited. */
-	base(): Partial<ModelsJsonModel> | undefined;
+	base(): Partial<ChatModelEntry> | undefined;
 	setField(path: readonly string[], value: unknown): void;
 }
 
@@ -102,7 +103,7 @@ export class ProviderEdits {
 		this.store.batch(apply);
 	}
 
-	addModels(models: readonly ModelsJsonModel[]): void {
+	addModels(models: readonly ChatModelEntry[]): void {
 		this.store.batch(() => {
 			for (const model of models) this.store.addModel(this.providerId, model);
 		});
@@ -110,7 +111,7 @@ export class ProviderEdits {
 	}
 
 	draft(): DraftModelHandle {
-		const fields: Partial<ModelsJsonModel> = {};
+		const fields: Partial<ChatModelEntry> = {};
 		return {
 			kind: "draft",
 			read: () => fields,
@@ -145,7 +146,7 @@ export class ProviderEdits {
 
 	model(modelId: string, onRename: (oldId: string, newId: string) => void): PersistedModelHandle {
 		let id = modelId;
-		let snapshot: ModelsJsonModel | undefined;
+		let snapshot: ChatModelEntry | undefined;
 		const read = () => snapshot ?? this.store.getModel(this.providerId, id) ?? { id };
 		return {
 			kind: "custom",
@@ -185,7 +186,7 @@ export class ProviderEdits {
 			| {
 					models: readonly Model<Api>[] | undefined;
 					catalogModel: Model<Api> | undefined;
-					base: Partial<ModelsJsonModel>;
+					base: Partial<ChatModelEntry>;
 			  }
 			| undefined;
 		const resolveCatalog = () => {

@@ -627,7 +627,7 @@ Set `rank` and `label` when a catalog lists the same model more than once, or li
 
 ## Image and classifier operations
 
-Registering only `baseUrl` or `headers` for an existing provider preserves its built-in models. Supplying `models` in the legacy form replaces that provider's models across chat, image, and classifier operations. An omitted `type` means `"chat"`; image and classifier models require explicit discriminants and implementations keyed by their `api` values through the `images` and `classifiers` fields.
+Registering only `baseUrl` or `headers` for an existing provider preserves its built-in models. Supplying `models` in the legacy form replaces that provider's models across chat, image, and classifier operations. An omitted `type` means `"chat"`; image and classifier models require explicit discriminants. Their implementations come from the `images` and `classifiers` fields, keyed by `api`; a model on a built-in image or classifier API, such as `typesafe-system-one`, works without one. A model on a built-in API of another type is rejected.
 
 ### Redirect an existing provider
 

@@ -151,6 +151,12 @@ export class VirtualTerminal implements Terminal {
 		return lines;
 	}
 
+	/** Get every line in the buffer, including scrollback. */
+	getScrollBuffer(): string[] {
+		const buffer = this.xterm.buffer.active;
+		return Array.from({ length: buffer.length }, (_, i) => buffer.getLine(i)?.translateToString(true) ?? "");
+	}
+
 	/** Wait for TUI's throttled render pipeline to settle. */
 	async waitForRender(): Promise<void> {
 		await new Promise<void>((resolve) => process.nextTick(resolve));

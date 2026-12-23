@@ -4,6 +4,42 @@ This file records `@astralyn/pi` releases beginning with the first Fork-owned re
 
 ## [Unreleased]
 
+### Added
+
+- Adopted upstream v1.11.0:
+  - **Decision and image models in `models.json`**: declare them with `"type": "classifier"` or `"type": "image"` on any provider, and adjust built-in ones with `classifierModelOverrides` and `imageModelOverrides`. `/provider` keeps editing chat models and leaves these entries as written. See [Declare decision and image models](docs/models.md#declare-decision-and-image-models).
+  - **New models**: Claude Opus 5.6 and Claude Sonnet 5.6 on `anthropic`, Cloudflare's Clef 2 decision model on `cloudflare-workers-ai`, and Gemini Helium, now the Google AI Ultra plan's default.
+  - The `markdown.showLinkUrls` setting ("Show link URLs" in `/settings`) prints link targets next to clickable links.
+  - Pi warns when Radius switches a model from membership to pay-as-you-go credits, and the native footer labels the session cost `(sub)` or `(payg)`. The bundled statusline does not show the Radius label yet.
+  - The Radius browser sign-in also takes a pasted redirect URL and falls back to a free port when its callback port is taken.
+  - `ToolDefinition.directCallError(name, loadout)` lets an active tool explain a direct call of a tool the turn does not have, and `ModelRuntime.dispose()` stops a runtime's refreshes and waits for its credential writes. See [Tool Exposure](docs/extensions.md#tool-exposure).
+
+### Changed
+
+- Adopted upstream v1.11.0:
+  - `@` file completion inserts selected files and folders as plain paths, without the `@`.
+  - File tools use paths as given: they keep a leading `@` (`@types/global.d.ts`) and Unicode spaces, and `read`, `edit`, `ls`, `grep` and `find` try common misspellings only when the path names nothing. Extension and resource paths keep Unicode spaces too.
+  - Without a session or saved model, Radius uses the model it recommends for your account.
+  - A direct call of a tool only codemode scripts can reach now says to call it from a script, and image results of `read` name the file.
+  - The `powershell` tool sets `POWERSHELL_TELEMETRY_OPTOUT=1` unless it is already set, which shortens each `pwsh` start.
+- Updated `minimatch` to `11.0.13`, matching upstream.
+
+### Fixed
+
+- Adopted upstream v1.11.0 fixes:
+  - Long transcripts no longer pin a core while a message streams, and the editor stays fast with long prompts (in a 1,000-line prompt, Up takes 0.5 ms instead of 365 ms). Its undo history is capped at 1,000 steps.
+  - The `powershell` and `bash` tools on Windows no longer look up their shell before every command, saving about 100 to 250 ms each time.
+  - The chat now says at the top when earlier messages were compacted in the open session.
+  - `Ctrl+G` in fullscreen mode prints the full transcript while the external editor is open instead of one line.
+  - Markdown links to existing file paths open as `file://` links; links the terminal cannot open render as plain text with their target.
+  - An OAuth login is no longer lost when Pi exits during a token refresh after `/new`, `/resume` or `/fork`, and checking a provider's auth no longer refreshes expired tokens.
+  - Signing in to or refreshing one provider no longer affects which models of another are shown, and a cancelled catalog refresh no longer leaves removed models selectable.
+  - Radius credentials are no longer sent to a gateway other than the one that issued them.
+  - Claude Opus 5.6 and Sonnet 5.6 accept tools whose schema has keywords outside JSON Schema, and Gemini models without a version in their ID get thinking levels, tool call IDs and strict tools.
+  - `models.json` override `headers` win over headers of an extension's model definition, and custom models on llama.cpp's API always use its own client.
+  - Theme changes reach editors and dialogs that were hidden at the time, fullscreen keeps its scroll position when the terminal width changes, thinking level selectors no longer show misleading token budgets, and fuzzy model search ranks `opus55` correctly.
+  - The startup update check for git packages over ssh no longer draws a passphrase prompt over the TUI.
+
 ## [1.10.0] - 2026-12-12
 
 ### Breaking Changes

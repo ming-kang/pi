@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { ModelsJsonModel, ModelsJsonProvider } from "../src/core/model-config.ts";
+import type { ModelsJsonProvider } from "../src/core/model-config.ts";
 import { EffectiveCatalog } from "../src/extensions/provider/catalog.ts";
+import type { ChatModelEntry } from "../src/extensions/provider/configuration.ts";
 import type { DraftModelHandle } from "../src/extensions/provider/editing.ts";
 import {
 	buildLeftItems,
@@ -11,9 +12,9 @@ import {
 } from "../src/extensions/provider/ui/editor-rows.ts";
 
 function customRows() {
-	const models: ModelsJsonModel[] = [{ id: "model", name: "Before" }];
+	const models: ChatModelEntry[] = [{ id: "model", name: "Before" }];
 	const provider: ModelsJsonProvider = { models };
-	const draftValues: Partial<ModelsJsonModel> = {};
+	const draftValues: Partial<ChatModelEntry> = {};
 	const draft: DraftModelHandle = {
 		kind: "draft",
 		read: () => draftValues,

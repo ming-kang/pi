@@ -180,6 +180,7 @@ Important behavior:
 - `runtime.session` changes after those operations
 - event subscriptions are attached to a specific `AgentSession`, so re-subscribe after replacement (or use `runtime.setRebindSession()`)
 - if you use extensions, bind them again for the new session (or do so from the rebind callback)
+- a replaced model runtime is disposed, so a factory must return either a new one or the same one every time, never an earlier one
 - creation returns diagnostics on `runtime.diagnostics`
 - if runtime creation or replacement fails, the method throws and the caller decides how to handle it
 

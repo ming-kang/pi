@@ -2,9 +2,9 @@
 
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { KeybindingsManager } from "../../../core/keybindings.ts";
-import type { ModelsJsonModel } from "../../../core/model-config.ts";
 import type { Theme } from "../../../modes/interactive/theme/theme.ts";
 import type { CatalogEntry } from "../catalog.ts";
+import type { ChatModelEntry } from "../configuration.ts";
 import type { ProviderEdits, ProviderView } from "../editing.ts";
 import type { ProbeModel, ProbeResult } from "../probe.ts";
 import type { ScrollWindowInfo, WindowLinesSource } from "./value-row.ts";
@@ -55,8 +55,8 @@ export interface ProviderPaneHost extends PaneHost {
 	readonly edits: Pick<ProviderEdits, "setProviderField" | "batch">;
 	readonly providerId: string;
 	/** Effective api/baseUrl after provider-level and builtin-overlay fallbacks. */
-	effectiveApi(model?: Partial<ModelsJsonModel>): string | undefined;
-	effectiveBaseUrl(model?: Partial<ModelsJsonModel>): string | undefined;
+	effectiveApi(model?: Partial<ChatModelEntry>): string | undefined;
+	effectiveBaseUrl(model?: Partial<ChatModelEntry>): string | undefined;
 	/** Cross-provider effective catalog index for built-in data matching. */
 	catalogIndex(): readonly CatalogEntry[];
 }

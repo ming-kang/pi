@@ -9,8 +9,9 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { type BuiltinProvider, getBuiltinModels, getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
 import { fuzzyFilter } from "@earendil-works/pi-tui";
-import type { ModelsJsonModel, ModelsJsonModelOverride } from "../../core/model-config.ts";
+import type { ModelsJsonModelOverride } from "../../core/model-config.ts";
 import { applyModelOverride } from "../../core/provider-composer.ts";
+import type { ChatModelEntry } from "./configuration.ts";
 import { MAX_CANDIDATES, plural } from "./constants.ts";
 
 export interface CatalogEntry {
@@ -229,12 +230,12 @@ function formatCostRates(cost: { input: number; output: number; cacheRead: numbe
  * reference never implies clearing the current value.
  */
 export function computeFieldChanges(
-	current: Partial<ModelsJsonModel> & { id?: string },
+	current: Partial<ChatModelEntry> & { id?: string },
 	reference: Model<Api>,
 	effectiveApi: string | undefined,
 ): FieldChange[] {
 	const changes: FieldChange[] = [];
-	const unset = (key: keyof ModelsJsonModel) => current[key] === undefined;
+	const unset = (key: keyof ChatModelEntry) => current[key] === undefined;
 
 	changes.push({
 		field: "name",
@@ -369,7 +370,7 @@ export function builtinModelFields(
 	modelId: string,
 	override: ModelsJsonModelOverride = {},
 	catalogModel?: Model<Api>,
-): ModelsJsonModel | undefined {
+): ChatModelEntry | undefined {
 	const catalog =
 		catalogModel ??
 		(isBuiltinProviderId(providerId)
@@ -394,5 +395,5 @@ export function builtinModelFields(
 		promptCache: model.promptCache,
 		samplingParams: model.samplingParams,
 		samplingParamsByThinkingLevel: model.samplingParamsByThinkingLevel,
-	}) as ModelsJsonModel;
+	}) as ChatModelEntry;
 }

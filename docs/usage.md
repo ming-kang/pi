@@ -19,7 +19,7 @@ The editor can be replaced temporarily by built-in UI such as `/settings` or by 
 
 | Feature | How |
 |---------|-----|
-| File reference | Type `@` to fuzzy-search project files |
+| File reference | Type `@` to fuzzy-search project files; the selected path is inserted without the `@` |
 | Skill reference | Type `/skill` anywhere to pick and insert `/skill:name` skills (multiple per message supported) |
 | Path completion | Press Tab to complete paths |
 | Multi-line input | Shift+Enter, or Ctrl+Enter on Windows Terminal |

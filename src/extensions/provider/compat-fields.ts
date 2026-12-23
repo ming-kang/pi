@@ -86,6 +86,8 @@ const FIELD_NOTES: Record<string, string> = {
 	supportsMidConvoToolChanges: "Accepts mid-conversation tool changes",
 	allowedFallbackModels: "Server-side refusal fallback models",
 	supportsReasoningReplay: "Replay earlier reasoning blocks",
+	thinkingConfig: "Gemini thinking setting: level or token budget",
+	requiresToolCallId: "Function calls must carry tool call IDs",
 };
 
 /** Enum options from a `const` string or an all-`const` `anyOf`; undefined otherwise. */

@@ -48,6 +48,35 @@ async function flush(store: ModelsJsonStore): Promise<SaveResult[]> {
 }
 
 describe("provider store", () => {
+	test("edits only the chat model when a classifier entry shares its id", async () => {
+		const classifier = { type: "classifier", id: "shared", api: "typesafe-system-one", contextWindow: 32768 };
+		const store = await loadStore({
+			providers: {
+				home: {
+					baseUrl: "https://home.example",
+					api: "openai-completions",
+					apiKey: "fixture",
+					models: [classifier, { id: "shared" }],
+				},
+			},
+		});
+		expect(store.getModels("home")).toEqual([{ id: "shared" }]);
+
+		store.setModelField("home", "shared", ["name"], "Chat");
+		await store.flush();
+		expect(readDisk().providers.home!.models).toEqual([classifier, { id: "shared", name: "Chat" }]);
+
+		expect(await store.renameModel("home", "shared", "renamed")).toBeUndefined();
+		expect(await store.renameModel("home", "renamed", "shared")).toBeUndefined();
+		store.removeModel("home", "shared");
+		await store.flush();
+		expect(readDisk().providers.home!.models).toEqual([classifier]);
+
+		store.addModel("home", { id: "shared" });
+		await store.flush();
+		expect(readDisk().providers.home!.models).toEqual([classifier, { id: "shared" }]);
+	});
+
 	test("retains edits confirmed while a previous candidate is being validated", async () => {
 		const store = await loadStore({ providers: { cpa: { baseUrl: "https://old.example" } } });
 		let entered!: () => void;

@@ -6,9 +6,9 @@
  */
 
 import "../keybindings.ts";
-import type { ModelsJsonModel } from "../../../core/model-config.ts";
 import { keyHint, rawKeyHint } from "../../../modes/interactive/components/keybinding-hints.ts";
 import { matchBuiltinModels } from "../catalog.ts";
+import type { ChatModelEntry } from "../configuration.ts";
 import { formatTokens, MAX_CANDIDATES, plural, truncate } from "../constants.ts";
 import { DELETE } from "../store.ts";
 import { AdvancedPane, advancedNote, MODEL_ADVANCED_FIELDS } from "./advanced.ts";
@@ -154,7 +154,7 @@ export class ModelFieldsPane implements EditorPane {
 
 	private renderRow(
 		row: FieldRow,
-		current: Partial<ModelsJsonModel> & { id?: string },
+		current: Partial<ChatModelEntry> & { id?: string },
 		active: boolean,
 		width: number,
 	): string {
@@ -271,7 +271,7 @@ export class ModelFieldsPane implements EditorPane {
 	}
 
 	/** Which connection fields this model overrides, or where they come from when it overrides nothing. */
-	private modelApiSummary(current: Partial<ModelsJsonModel> & { id?: string }): string {
+	private modelApiSummary(current: Partial<ChatModelEntry> & { id?: string }): string {
 		const overrides = [current.baseUrl ? "baseUrl" : "", current.api ? "API Type" : ""].filter(Boolean);
 		if (overrides.length > 0) return overrides.join(" + ");
 		const provider = this.host.store.getProvider(this.host.providerId);
@@ -282,7 +282,7 @@ export class ModelFieldsPane implements EditorPane {
 
 	private subpageSummary(
 		key: "thinkingLevelMap" | "input" | "cost" | "compat",
-		current: Partial<ModelsJsonModel>,
+		current: Partial<ChatModelEntry>,
 	): { text: string; unset: boolean } {
 		switch (key) {
 			case "thinkingLevelMap": {

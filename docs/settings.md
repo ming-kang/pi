@@ -337,6 +337,7 @@ When multiple sources specify a session directory, precedence is `--session-dir`
 |---------|------|---------|-------------|
 | `markdown.codeBlockIndent` | string | `"  "` | Indentation for code blocks |
 | `markdown.mermaid` | string | `"streaming"` | Mermaid rendering mode: `"off"`, `"final"`, or `"streaming"` |
+| `markdown.showLinkUrls` | boolean | `false` | Print link targets after link text, also when the terminal makes links clickable |
 
 ### Resources
 

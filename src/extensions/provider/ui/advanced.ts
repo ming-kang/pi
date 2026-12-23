@@ -40,7 +40,7 @@ type AdvancedTarget = Pick<FieldsHandle, "setField"> & {
 	base(): object | undefined;
 };
 
-const MODEL = ModelsJsonSchemas.model.properties;
+const MODEL = ModelsJsonSchemas.models.chat.properties;
 const PROVIDER = ModelsJsonSchemas.provider.properties;
 /** pi-ai's cost schema is plain JSON Schema behind Type.Unsafe (v1.5.0), so TypeBox does not type its properties. */
 const COST_TIERS = (MODEL.cost as unknown as { properties: { tiers: TSchema } }).properties.tiers;

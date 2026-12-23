@@ -14,13 +14,13 @@
 
 import type { FetchFunction, ModelAuth, ProviderHeaders } from "@earendil-works/pi-ai";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
-import type { ModelsJsonModel } from "../../core/model-config.ts";
 import { readResponseTextBounded } from "../../utils/http-response.ts";
 import { validateBaseUrlValue } from "./base-url.ts";
+import type { ChatModelEntry } from "./configuration.ts";
 import { formatError, PROBE_LIMITS } from "./constants.ts";
 
 /** A catalog entry: its id plus the metadata it declared, already valid as a models.json model. */
-export type ProbeModel = Pick<ModelsJsonModel, "id" | "name" | "contextWindow" | "maxTokens" | "input" | "reasoning">;
+export type ProbeModel = Pick<ChatModelEntry, "id" | "name" | "contextWindow" | "maxTokens" | "input" | "reasoning">;
 
 export type ProbeResult = { ok: true; models: ProbeModel[]; truncated: boolean } | { ok: false; error: string };
 

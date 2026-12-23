@@ -1,4 +1,4 @@
-import { getShellConfig } from "../../utils/shell.ts";
+import { cacheShellConfig, getShellConfig } from "../../utils/shell.ts";
 import { type BashOperations, createLocalShellOperations } from "./bash.ts";
 
 /**
@@ -34,7 +34,10 @@ export function normalizeLocalBashCommand(command: string, platform: NodeJS.Plat
  * upstream; only the command normalization is distribution-owned.
  */
 export function createLocalBashOperations(options?: { shellPath?: string }): BashOperations {
-	const operations = createLocalShellOperations("bash", () => getShellConfig(options?.shellPath));
+	const operations = createLocalShellOperations(
+		"bash",
+		cacheShellConfig(() => getShellConfig(options?.shellPath)),
+	);
 	return {
 		exec: (command, cwd, execOptions) => operations.exec(normalizeLocalBashCommand(command), cwd, execOptions),
 	};

@@ -161,6 +161,7 @@ describe("SDK context snapshots", () => {
 		expect(snapshot.streamOptions.identity).toEqual({
 			userAgent: "detailed",
 			version: VERSION,
+			client: "pi-coding-agent",
 			attribution: PI_ATTRIBUTION,
 		});
 	});

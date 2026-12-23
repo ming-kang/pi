@@ -48,7 +48,7 @@ describe("ModelRuntime auth options", () => {
 				.getModels("google-ai-ultra")
 				.map((model) => model.id)
 				.sort(),
-		).toEqual(["gemini-3.5-flash-lite", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"]);
+		).toEqual(["gemini-3.5-flash-lite", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon", "gemini-helium"]);
 	});
 
 	it("accepts a pi-ai CredentialStore", async () => {

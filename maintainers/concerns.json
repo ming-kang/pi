@@ -68,6 +68,9 @@
 					"path": "vitest.config.ts"
 				},
 				{
+					"path": "vitest.isolated.config.ts"
+				},
+				{
 					"path": "src/package-manager-cli.ts",
 					"rewrite": "The distribution uses its standalone npm package identity, so the upstream npm-to-pi.dev migration notice is inapplicable and would replace the installed distribution."
 				}
@@ -745,9 +748,6 @@
 			"paths": [
 				{
 					"path": "src/core/model-runtime.ts"
-				},
-				{
-					"path": "src/modes/interactive/components/footer.ts"
 				}
 			],
 			"tests": [

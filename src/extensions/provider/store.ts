@@ -21,12 +21,12 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import lockfile from "proper-lockfile";
-import { ModelConfig, type ModelsJsonModel, type ModelsJsonProvider } from "../../core/model-config.ts";
+import { ModelConfig, type ModelsJsonProvider } from "../../core/model-config.ts";
 import { withFileMutationQueue } from "../../core/tools/file-mutation-queue.ts";
 import { stripJsonComments } from "../../utils/json.ts";
 import { normalizePath } from "../../utils/paths.ts";
 import { stripBom } from "../../utils/text.ts";
-import { hasProviderSettings } from "./configuration.ts";
+import { type ChatModelEntry, hasProviderSettings, isChatEntry } from "./configuration.ts";
 import { formatError } from "./constants.ts";
 import { DELETE, isPlainObject, jsonEquals, setPath } from "./json-fields.ts";
 import { editJsonText } from "./jsonc-edit.ts";
@@ -54,7 +54,7 @@ export interface SetFieldOp extends OpBase {
 export interface AddModelOp extends OpBase {
 	kind: "addModel";
 	providerId: string;
-	model: ModelsJsonModel;
+	model: ChatModelEntry;
 	createProvider: boolean;
 }
 export interface RemoveModelOp extends OpBase {
@@ -186,12 +186,12 @@ export class ModelsJsonStore {
 		return !Object.hasOwn(this.baseline.providers, providerId) && Object.hasOwn(this.view.providers, providerId);
 	}
 
-	getModels(providerId: string): ModelsJsonModel[] {
+	getModels(providerId: string): ChatModelEntry[] {
 		const provider = this.getProvider(providerId);
-		return Array.isArray(provider?.models) ? provider.models : [];
+		return Array.isArray(provider?.models) ? provider.models.filter(isChatEntry) : [];
 	}
 
-	getModel(providerId: string, modelId: string): ModelsJsonModel | undefined {
+	getModel(providerId: string, modelId: string): ChatModelEntry | undefined {
 		return this.getModels(providerId).find((model) => model.id === modelId);
 	}
 
@@ -279,7 +279,7 @@ export class ModelsJsonStore {
 		});
 	}
 
-	addModel(providerId: string, model: ModelsJsonModel): void {
+	addModel(providerId: string, model: ChatModelEntry): void {
 		this.enqueue({
 			kind: "addModel",
 			seq: this.nextSeq(),
@@ -514,6 +514,10 @@ function ensureProvider(doc: ModelsJsonDocument, providerId: string): Record<str
 	return created;
 }
 
+function isChatModel(entry: Record<string, unknown>, modelId: string | undefined): boolean {
+	return isChatEntry(entry) && entry.id === modelId;
+}
+
 function applyOp(doc: ModelsJsonDocument, op: Op): void {
 	switch (op.kind) {
 		case "set": {
@@ -523,14 +527,14 @@ function applyOp(doc: ModelsJsonDocument, op: Op): void {
 				return;
 			}
 			const models = Array.isArray(provider.models) ? (provider.models as Record<string, unknown>[]) : [];
-			const model = models.find((entry) => entry.id === op.modelId);
+			const model = models.find((entry) => isChatModel(entry, op.modelId));
 			if (model) setPath(model, op.path, op.value);
 			return;
 		}
 		case "addModel": {
 			const provider = ensureProvider(doc, op.providerId);
 			const models = Array.isArray(provider.models) ? (provider.models as Record<string, unknown>[]) : [];
-			const index = models.findIndex((entry) => entry.id === op.model.id);
+			const index = models.findIndex((entry) => isChatModel(entry, op.model.id));
 			const clone = structuredClone(op.model) as Record<string, unknown>;
 			if (index >= 0) models[index] = clone;
 			else models.push(clone);
@@ -541,15 +545,15 @@ function applyOp(doc: ModelsJsonDocument, op: Op): void {
 			const provider = doc.providers[op.providerId] as Record<string, unknown> | undefined;
 			const models = Array.isArray(provider?.models) ? (provider.models as Record<string, unknown>[]) : undefined;
 			if (!provider || !models) return;
-			provider.models = models.filter((entry) => entry.id !== op.modelId);
+			provider.models = models.filter((entry) => !isChatModel(entry, op.modelId));
 			return;
 		}
 		case "renameModel": {
 			const provider = doc.providers[op.providerId] as Record<string, unknown> | undefined;
 			const models = Array.isArray(provider?.models) ? (provider.models as Record<string, unknown>[]) : undefined;
 			if (!models) return;
-			const model = models.find((entry) => entry.id === op.oldId);
-			if (model && !models.some((entry) => entry.id === op.newId)) model.id = op.newId;
+			const model = models.find((entry) => isChatModel(entry, op.oldId));
+			if (model && !models.some((entry) => isChatModel(entry, op.newId))) model.id = op.newId;
 			return;
 		}
 		case "removeProvider": {

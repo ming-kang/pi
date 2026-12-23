@@ -24,9 +24,13 @@ describe("provider compat field catalog", () => {
 			expect.objectContaining({ key: "supportsStrictMode", kind: "boolean" }),
 			expect.objectContaining({ key: "supportsReasoningReplay", kind: "boolean" }),
 		]);
-		const googleStrictMode = [expect.objectContaining({ key: "supportsStrictMode", kind: "boolean" })];
-		expect(compatFieldsForApi("google-generative-ai")).toEqual(googleStrictMode);
-		expect(compatFieldsForApi("google-vertex")).toEqual(googleStrictMode);
+		const google = [
+			expect.objectContaining({ key: "supportsStrictMode", kind: "boolean" }),
+			expect.objectContaining({ key: "thinkingConfig", kind: "enum", options: ["level", "budget"] }),
+			expect.objectContaining({ key: "requiresToolCallId", kind: "boolean" }),
+		];
+		expect(compatFieldsForApi("google-generative-ai")).toEqual(google);
+		expect(compatFieldsForApi("google-vertex")).toEqual(google);
 		expect(compatFieldsForApi("pi-messages")).toEqual([]);
 	});
 

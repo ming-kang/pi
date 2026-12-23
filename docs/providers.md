@@ -82,7 +82,9 @@ Radius is a service by Earendil Works, the builders of upstream Pi. It provides 
 
 `/login` lists "Sign in with Radius" as its last top-level option. After a Radius sign-in, `/login` offers to configure the Radius MCP server in the global `mcp.json` with `"auth": { "provider": "radius" }` and reloads, so Pi can manage Radius for you.
 
-Radius is a `pi-messages` gateway. Pi ships the public Radius model catalog for immediate and offline model lookup, then overlays it with the effective gateway catalog after authentication. `/login radius` stores OAuth tokens in `auth.json`; refreshed catalogs are cached in `models-store.json`. Custom Radius gateways can be declared in `models.json` with `"oauth": "radius"` and a gateway `baseUrl`; they do not inherit the public `radius.pi.dev` catalog.
+Radius is a `pi-messages` gateway. Pi ships the public Radius model catalog for immediate and offline model lookup, then overlays it with the effective gateway catalog after authentication. `/login radius` stores OAuth tokens in `auth.json`; refreshed catalogs are cached in `models-store.json`. Custom Radius gateways can be declared in `models.json` with `"oauth": "radius"` and a gateway `baseUrl`; they do not inherit the public `radius.pi.dev` catalog. Configure a custom gateway's credentials explicitly: it can otherwise inherit `RADIUS_API_KEY` from your environment.
+
+Without a model from a resumed session or a saved `/model` choice, Pi uses the model Radius recommends for your account. Pi caches the model list, not the recommendation; if the catalog cannot be refreshed, Pi uses its built-in default when available. Pi warns when Radius switches a model from membership to pay-as-you-go credits.
 
 ## API Keys
 

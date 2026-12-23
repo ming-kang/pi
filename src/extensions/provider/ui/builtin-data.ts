@@ -8,7 +8,6 @@
 
 import "../keybindings.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { ModelsJsonModel } from "../../../core/model-config.ts";
 import { keyHint, rawKeyHint } from "../../../modes/interactive/components/keybinding-hints.ts";
 import {
 	type CatalogEntry,
@@ -17,6 +16,7 @@ import {
 	type FieldChange,
 	matchBuiltinModels,
 } from "../catalog.ts";
+import type { ChatModelEntry } from "../configuration.ts";
 import { formatTokens, MAX_CANDIDATES, plural, truncate } from "../constants.ts";
 import { getPath } from "../json-fields.ts";
 import { jsonEquals } from "../store.ts";
@@ -72,7 +72,7 @@ export class BuiltinPreviewPane implements EditorPane {
 	/** Rows whose reference value the model already has: shown for context, never checkable. */
 	private readonly same: boolean[];
 	private readonly checked: boolean[];
-	private readonly snapshot: Partial<ModelsJsonModel> & { id?: string };
+	private readonly snapshot: Partial<ChatModelEntry> & { id?: string };
 	private readonly snapshotApi: string | undefined;
 	private index = 0;
 	private expanded: number | undefined;
