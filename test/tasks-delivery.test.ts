@@ -76,11 +76,11 @@ describe("TaskDelivery completion queue", () => {
 		const attempts: string[] = [];
 		const harness = delivering({
 			canDeliver: () => true,
-			deliver: async (message) => {
-				attempts.push(message.customType);
+			deliver: async ([message]) => {
+				attempts.push(message!.customType);
 				if (fail) throw new Error("host down");
-				harness.delivery.messageStarted(message);
-				harness.delivery.messagePersisted(message);
+				harness.delivery.messageStarted(message!);
+				harness.delivery.messagePersisted(message!);
 			},
 		});
 		const id = await settle(harness);
@@ -167,8 +167,8 @@ describe("TaskSession settlement and replacement", () => {
 		const host = new TaskSession({
 			manager,
 			canDeliver: () => false,
-			deliver: async (message) => {
-				delivered.push(String(message.content));
+			deliver: async (messages) => {
+				delivered.push(...messages.map((message) => String(message.content)));
 			},
 			onEntry: () => {},
 			onError: () => {},
@@ -224,8 +224,8 @@ describe("TaskSession settlement and replacement", () => {
 		const host = new TaskSession({
 			manager,
 			canDeliver: () => open,
-			deliver: async (message) => {
-				delivered.push(String(message.content));
+			deliver: async (messages) => {
+				delivered.push(...messages.map((message) => String(message.content)));
 			},
 			onEntry: () => {},
 			onError: () => {},
@@ -265,10 +265,7 @@ describe("TaskSession settlement and replacement", () => {
 		const delivery = new TaskDelivery({
 			service: () => runtime,
 			canDeliver: () => open,
-			deliver: async () => {
-				throw new Error("expected batch delivery");
-			},
-			deliverBatch: async (messages) => {
+			deliver: async (messages) => {
 				batches.push(messages);
 				for (const message of messages) {
 					delivery.messageStarted(message);
@@ -342,21 +339,15 @@ describe("TaskSession settlement and replacement", () => {
 		const delivery = new TaskDelivery({
 			service: () => runtime,
 			canDeliver: () => true,
-			deliver: async () => {},
-			deliverBatch: async (messages, waitForPersistence) => {
+			deliver: async (messages) => {
 				batches.push(messages);
 				delivery.messageStarted(messages[0]!);
 				delivery.messagePersisted(messages[0]!);
 				if (messages[1]) {
 					delivery.messageStarted(messages[1]);
-					if (failSecond) {
-						delivery.agentEnded();
-						await waitForPersistence();
-						return;
-					}
+					if (failSecond) return;
 					delivery.messagePersisted(messages[1]);
 				}
-				await waitForPersistence();
 			},
 			warn: (_event, message) => warnings.push(message),
 		});

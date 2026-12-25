@@ -435,12 +435,10 @@ describe("session-owned background host", () => {
 		);
 		await session.bindExtensions({ tasksEnabled: true });
 		const execution = await task(session);
-		const steer = vi.spyOn(session.agent, "steer");
 		const prompting = session.prompt("run tool");
 		await vi.waitFor(() => expect(toolStarted).toBe(true));
 		execution.finish();
-		await vi.waitFor(() => expect(steer).toHaveBeenCalledOnce());
-		expect(steer.mock.calls[0]?.[0]).toMatchObject({ role: "custom", customType: "task-completion" });
+		await vi.waitFor(() => expect(session.tasks.get(execution.id).status).toBe("completed"));
 		// The completion waits for the batch, so nothing is injected while the tool is still running.
 		expect(session.messages.some((message) => message.role === "custom")).toBe(false);
 		releaseTool();
@@ -453,7 +451,7 @@ describe("session-owned background host", () => {
 		expect(sessionDelivery(session).pending()).toEqual([]);
 	});
 
-	it("keeps a completion claimed while it waits in the steering queue for the next run", async () => {
+	it("keeps a completion pending across an aborted run and delivers it once in the next", async () => {
 		let calls = 0;
 		const session = await host(true, undefined, undefined, SessionManager.inMemory(), (_model, _context, options) => {
 			const stream = createAssistantMessageEventStream();
@@ -465,8 +463,8 @@ describe("session-owned background host", () => {
 				);
 				return stream;
 			}
-			// Hold the first response open until the run is aborted, so the queued completion is
-			// never drained by this run.
+			// Hold the first response open until the run is aborted, so this run never
+			// reaches a boundary that could inject the completion.
 			const watch = () => {
 				if (options?.signal?.aborted) {
 					stream.push({
@@ -485,15 +483,19 @@ describe("session-owned background host", () => {
 		const execution = await task(session);
 		const prompting = session.prompt("hold the run");
 		execution.finish();
-		await vi.waitFor(() => expect(session.agent.hasQueuedMessages()).toBe(true));
-		// Aborting leaves the message queued instead of injected, so its claim stays alive rather
-		// than being released for a retry that would persist the same completion twice.
+		await vi.waitFor(() => expect(session.tasks.get(execution.id).status).toBe("completed"));
 		await session.abort();
 		await prompting;
-		expect(session.messages.some((message) => message.role === "custom")).toBe(false);
-		expect(sessionDelivery(session).pending()).toEqual([]);
+		// The abort must not be answered with a completion turn; the result waits for the next input.
+		await session.waitForQuiescence();
+		expect(calls).toBe(1);
+		expect(
+			sessionDelivery(session)
+				.pending()
+				.map((item) => item.id),
+		).toEqual([execution.id]);
 		await session.prompt("next");
-		await session.waitForIdle();
+		await session.waitForQuiescence();
 		const roles = session.messages.map((message) => message.role);
 		expect(roles.filter((role) => role === "custom")).toHaveLength(1);
 		expect(roles.indexOf("custom")).toBeGreaterThan(roles.lastIndexOf("user"));
@@ -541,10 +543,10 @@ describe("session-owned background host", () => {
 		const prompting = session.prompt("run tool");
 		await vi.waitFor(() => expect(toolStarted).toBe(true));
 		execution.finish();
-		await vi.waitFor(() => expect(session.agent.hasQueuedMessages()).toBe(true));
+		await vi.waitFor(() => expect(session.tasks.get(execution.id).status).toBe("completed"));
 		releaseTool();
-		// The run drains the queued completion and fails to persist it, so no later run can
-		// deliver it: the claim is released instead of waiting for a message that never lands.
+		// The run injects the completion and fails to persist it: the claim is released instead of
+		// waiting for a message that never lands.
 		await prompting;
 		await vi.waitFor(() => expect(warning).toHaveBeenCalledWith(expect.objectContaining({ event: "task_delivery" })));
 		expect(sessionDelivery(session).pending()).toHaveLength(1);

@@ -12,7 +12,7 @@ import {
 	TASK_RECORD_TYPE,
 	TASK_SNAPSHOT_VERSION,
 } from "./codec.ts";
-import { TaskDelivery } from "./delivery.ts";
+import { TaskDelivery, type TaskDeliveryOptions } from "./delivery.ts";
 import { buildReconciliationBatch, collectUndeliveredBackgroundTasks } from "./reconciliation.ts";
 import { TaskContextReminder } from "./reminder.ts";
 import { TaskRuntime } from "./runtime.ts";
@@ -30,17 +30,12 @@ interface TaskSessionOptions {
 	backgroundAllowed?: boolean;
 	/** Runtime limits, read fresh when a service is created or replaced. */
 	limits?(): TaskSessionLimits;
-	/** The main session owns input queues, preflight and idle state. */
-	canDeliver(): boolean;
+	/** The main session owns input queues, preflight and idle state. See {@link TaskDeliveryOptions}. */
+	canDeliver: TaskDeliveryOptions["canDeliver"];
+	canSteer?: TaskDeliveryOptions["canSteer"];
+	deliver: TaskDeliveryOptions["deliver"];
 	/** Whether the model-facing management tool is active, which new background work requires. Omitted: no gate. */
 	managementActive?(): boolean;
-	/**
-	 * Start a completion turn, or enqueue the message and return waitForPersistence().
-	 * The host owns input routing; this adapter owns the queued delivery's lifetime.
-	 */
-	deliver(message: CustomMessage, waitForPersistence: () => Promise<void>): Promise<void>;
-	deliverBatch?(messages: CustomMessage[], waitForPersistence: () => Promise<void>): Promise<void>;
-	maxBatchSize?(): number;
 	onLifecycle?(event: TaskLifecycleEvent): void;
 	onEntry(entry: SessionEntry): void;
 	onError(event: string, message: string): void;
@@ -79,9 +74,8 @@ export class TaskSession {
 		this.delivery = new TaskDelivery({
 			service: () => this.service,
 			canDeliver: options.canDeliver,
+			canSteer: options.canSteer,
 			deliver: options.deliver,
-			deliverBatch: options.deliverBatch,
-			maxBatchSize: options.maxBatchSize,
 			warn: (event, message) => this.warn(event, message),
 		});
 		this._service = this.createService();

@@ -150,7 +150,6 @@ import {
 	normalizeBuildSystemPromptOptions,
 	type SystemPromptModel,
 } from "./system-prompt.ts";
-import { MAX_DELIVERY_BATCH_MESSAGES } from "./tasks/delivery.ts";
 import { type QuarantinedTaskSettlement, TaskSession } from "./tasks/session.ts";
 import { TASKS_TOOL_NAME, type TaskLifecycleEvent, type TasksContext } from "./tasks/types.ts";
 import type { BashOperations } from "./tools/bash.ts";
@@ -596,32 +595,18 @@ export class AgentSession {
 			manager: this.sessionManager,
 			backgroundAllowed: config.backgroundAllowed,
 			limits: () => this.settingsManager.getTasksSettings(),
-			canDeliver: () => {
-				if (this.model === undefined || this.isCompacting) return false;
-				// A completion steered into an active run follows the interactive steering queue, which
-				// already preserves the order of queued user input. An idle delivery starts its own
-				// turn, so it still waits for the queues to drain.
-				return this.isStreaming || (this.pendingMessageCount === 0 && !this.agent.hasQueuedMessages());
-			},
+			canDeliver: () =>
+				this.model !== undefined &&
+				this.isIdle &&
+				this.pendingMessageCount === 0 &&
+				!this.agent.hasQueuedMessages(),
+			canSteer: () =>
+				this.model !== undefined && this.isStreaming && !this.isCompacting && !this._agentRunAbortRequested,
 			managementActive: () => this.getActiveToolNames().includes(TASKS_TOOL_NAME),
-			deliver: (message, waitForPersistence) => {
-				if (this.isStreaming) {
-					this.agent.steer(message);
-					return waitForPersistence();
-				}
-				// An idle delivery starts its own custom-message run, which consumes the
-				// pending nextTurn context in _prepareRun.
-				return this._startRun({ messageType: "custom", message });
-			},
-			deliverBatch: (messages, waitForPersistence) => {
-				if (this.isStreaming) {
-					for (const message of messages) this.agent.steer(message);
-					return waitForPersistence();
-				}
-				// Coalesce ready completions into one idle turn so parallel background work wakes the model once.
-				return this._startRun({ messageType: "custom", message: messages[0]! }, undefined, messages.slice(1));
-			},
-			maxBatchSize: () => (!this.isStreaming || this.steeringMode === "all" ? MAX_DELIVERY_BATCH_MESSAGES : 1),
+			// A completion turn is a custom-message run, which consumes the pending nextTurn context
+			// in _prepareRun.
+			deliver: (messages) =>
+				this._startRun({ messageType: "custom", message: messages[0]! }, undefined, messages.slice(1)),
 			onLifecycle: (event) => {
 				for (const listener of [...this._taskLifecycleListeners]) {
 					try {
@@ -1156,10 +1141,16 @@ export class AgentSession {
 		const previousFinishTurn = this.agent.finishTurn;
 		this.agent.finishTurn = async (turn, signal) => {
 			this._boundaryDispatchedMessages.add(turn.message);
+			const completed = turn.message.stopReason !== "error" && turn.message.stopReason !== "aborted";
+			// Claimed before the turn_end handlers, whose context lists the messages that come next.
+			if (completed) this._tasksHost.delivery.steer();
 			const extensionContinue = await this._dispatchTurnEndBoundary(turn.message, turn.toolResults);
 			const previousDecision = await previousFinishTurn?.(turn, signal);
 			if (previousDecision?.action === "end") return previousDecision;
-			if (extensionContinue || previousDecision?.action === "continue") return { action: "continue" };
+			// Handlers can outlast a background task, so look again. Continuing keeps a completion that
+			// is ready at the final response inside this run.
+			const steered = completed && this._tasksHost.delivery.steer().length > 0;
+			if (extensionContinue || steered || previousDecision?.action === "continue") return { action: "continue" };
 			return undefined;
 		};
 	}
@@ -1191,9 +1182,11 @@ export class AgentSession {
 					...nextContext,
 					tools: this.agent.state.tools.slice(),
 				},
-				messages: updateMessage
-					? [...(previousSnapshot?.messages ?? []), updateMessage]
-					: previousSnapshot?.messages,
+				messages: [
+					...(previousSnapshot?.messages ?? []),
+					...(updateMessage ? [updateMessage] : []),
+					...this._tasksHost.delivery.steer(),
+				],
 				model: this.agent.state.model,
 				thinkingLevel: this.agent.state.thinkingLevel,
 			};
@@ -1262,7 +1255,11 @@ export class AgentSession {
 	}
 
 	private _getPendingBoundaryMessages(): AgentMessage[] {
-		return [...this.agent.peekQueuedMessages(), ...this._pendingCustomMessages];
+		return [
+			...this._tasksHost.delivery.steeredMessages,
+			...this.agent.peekQueuedMessages(),
+			...this._pendingCustomMessages,
+		];
 	}
 
 	private _buildBoundaryContext(
@@ -1285,7 +1282,7 @@ export class AgentSession {
 				contextCanContinue ||
 				pendingCustomContext ||
 				(boundary === "turn_end"
-					? this.agent.hasQueuedMessages()
+					? this.agent.hasQueuedMessages() || this._tasksHost.delivery.steeredMessages.length > 0
 					: finalRole === "assistant" && this.agent.hasQueuedMessages()),
 		};
 	}
@@ -2305,7 +2302,10 @@ export class AgentSession {
 				await this.agent.continue();
 			}
 		} finally {
-			if (this._agentRunAbortRequested) this._finishCancelledRetry();
+			if (this._agentRunAbortRequested) {
+				this._finishCancelledRetry();
+				this._tasksHost.delivery.hold();
+			}
 			this._failedResponse = undefined;
 			this._runSystemPromptOptions = undefined;
 			this._flushPendingBashMessages();
@@ -2946,7 +2946,6 @@ export class AgentSession {
 		this._steeringMessages = [];
 		this._followUpMessages = [];
 		this.agent.clearAllQueues();
-		this._tasksHost.delivery.queueCleared();
 		this._emitQueueUpdate();
 		return { steering, followUp };
 	}

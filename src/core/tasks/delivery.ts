@@ -11,12 +11,12 @@ export const MAX_DELIVERY_BATCH_BYTES = 96 * 1024;
 
 export interface TaskDeliveryOptions {
 	service(): TaskDeliveryService;
+	/** Whether the host is idle and can start a completion turn. */
 	canDeliver(): boolean;
-	deliver(message: CustomMessage, waitForPersistence: () => Promise<void>): Promise<void>;
-	/** When set, ready completions coalesce up to `maxBatchSize()` and `MAX_DELIVERY_BATCH_BYTES`. */
-	deliverBatch?(messages: CustomMessage[], waitForPersistence: () => Promise<void>): Promise<void>;
-	/** Defaults to `MAX_DELIVERY_BATCH_MESSAGES` when `deliverBatch` is set, else 1. */
-	maxBatchSize?(): number;
+	/** Whether the host has an active run that can take completions at its next turn boundary. */
+	canSteer?(): boolean;
+	/** Run a completion turn for one batch; resolves once that run has settled. */
+	deliver(messages: CustomMessage[]): Promise<void>;
 	warn(event: string, message: string): void;
 }
 
@@ -37,12 +37,6 @@ interface DeliveryItem {
 	phase: "pending" | "started" | "persisted";
 }
 
-interface Delivery {
-	items: DeliveryItem[];
-	queued?: { resolve(): void; reject(reason: Error): void };
-	rejected?: Error;
-}
-
 export function messageContentBytes(message: CustomMessage): number {
 	if (typeof message.content === "string") return Buffer.byteLength(message.content);
 	let total = 0;
@@ -54,19 +48,24 @@ export function messageContentBytes(message: CustomMessage): number {
 
 /**
  * Sole owner of "has this completion reached the model": the pending queue, claims, the in-flight
- * completion batch, failures and pauses. An undelivered completion is
- * a retention lease on its task, so the runtime keeps the record and its output exactly as long
- * as delivery needs them, and a bare runtime carries no delivery concept at all.
+ * completion batches, holds and pauses. An idle host starts a turn for a batch; an active run takes
+ * one at each turn boundary through `steer()`, independently of the user's steering queue. An
+ * undelivered completion is a retention lease on its task, so the runtime keeps the record and its
+ * output exactly as long as delivery needs them, and a bare runtime carries no delivery concept at all.
  */
 export class TaskDelivery {
 	private readonly options: TaskDeliveryOptions;
 	private disposed = false;
 	private pauses = 0;
 	private timer?: ReturnType<typeof setTimeout>;
-	private delivery?: Delivery;
+	/** The batch that started its own turn; set until that whole run settles. */
+	private delivery?: DeliveryItem[];
+	/** The batch claimed for the active run's next request; set until it is persisted or the run ends. */
+	private steered?: DeliveryItem[];
 	/** Undelivered completion leases keyed by task ID; `pending()` orders delivery by launch order. */
 	private readonly completions = new Map<string, Completion>();
-	private readonly failures = new Set<string>();
+	/** Completions that wait for the next input: their delivery failed, or the user aborted the run. */
+	private readonly held = new Set<string>();
 	private readonly listeners = new Set<() => void>();
 	constructor(options: TaskDeliveryOptions) {
 		this.options = options;
@@ -97,18 +96,18 @@ export class TaskDelivery {
 
 	/**
 	 * Whether a completion is in flight or will be delivered without further input: queued on the
-	 * current runtime, visible on the branch and not failed. A failed delivery only retries on the
-	 * next input, so it does not count.
+	 * current runtime, visible on the branch and not held. A held completion waits for the next
+	 * input, so it does not count.
 	 */
 	hasDeliverableWork(): boolean {
 		if (this.disposed) return false;
 		const service = this.service;
 		if (service.closed) return false;
-		if (this.delivery) return true;
+		if (this.delivery || this.steered) return true;
 		if (!service.enabled || this.completions.size === 0) return false;
 		return service.list().some((task) => {
 			const completion = this.completions.get(task.id);
-			return completion?.service === service && !this.failures.has(task.id);
+			return completion?.service === service && !this.held.has(task.id);
 		});
 	}
 
@@ -125,7 +124,7 @@ export class TaskDelivery {
 	}
 
 	retry(): void {
-		this.failures.clear();
+		this.held.clear();
 		this.schedule(true);
 		this.changed();
 	}
@@ -140,7 +139,7 @@ export class TaskDelivery {
 
 	/** The model has the result (or the host consumed it): stop waiting to deliver and release the lease. */
 	acknowledge(taskId: string): void {
-		this.failures.delete(taskId);
+		this.held.delete(taskId);
 		const completion = this.completions.get(taskId);
 		if (!completion) return;
 		this.completions.delete(taskId);
@@ -153,20 +152,20 @@ export class TaskDelivery {
 		for (const [id, completion] of [...this.completions]) {
 			if (completion.service !== service) continue;
 			this.completions.delete(id);
-			this.failures.delete(id);
+			this.held.delete(id);
 			completion.release();
 		}
 		this.changed();
 	}
 
-	/** Whether live delivery currently owns this task ID (queued, failed, or in flight). */
+	/** Whether live delivery currently owns this task ID (queued, held, or in flight). */
 	has(taskId: string): boolean {
-		return this.completions.has(taskId) || Boolean(this.delivery?.items.some((item) => item.id === taskId));
+		return this.completions.has(taskId) || this.inFlight().some((item) => item.id === taskId);
 	}
 
 	/**
 	 * Completions that would be delivered next, oldest launch first: on the visible branch and not
-	 * claimed. Failed deliveries stay listed until the next retry.
+	 * claimed. Held completions stay listed until the next retry.
 	 */
 	pending(): TaskSnapshot[] {
 		const service = this.service;
@@ -188,131 +187,125 @@ export class TaskDelivery {
 		this.timer.unref?.();
 	}
 
-	private canDeliver(service: TaskDeliveryService): boolean {
-		return (
-			!this.disposed && service === this.service && service.enabled && this.pauses === 0 && this.options.canDeliver()
-		);
+	private inFlight(): DeliveryItem[] {
+		return [...(this.delivery ?? []), ...(this.steered ?? [])];
 	}
 
-	private selectBatch(candidates: TaskSnapshot[]): DeliveryItem[] {
-		const maxMessages = this.options.deliverBatch
-			? Math.max(
-					1,
-					Math.min(MAX_DELIVERY_BATCH_MESSAGES, this.options.maxBatchSize?.() ?? MAX_DELIVERY_BATCH_MESSAGES),
-				)
-			: 1;
+	private isOpen(service: TaskDeliveryService): boolean {
+		return !this.disposed && service === this.service && service.enabled && this.pauses === 0;
+	}
+
+	private canDeliver(service: TaskDeliveryService): boolean {
+		return this.isOpen(service) && this.options.canDeliver();
+	}
+
+	/** Claim the next deliverable completions, up to the message and byte budget. */
+	private claimBatch(): DeliveryItem[] {
 		const items: DeliveryItem[] = [];
 		let totalBytes = 0;
-		for (const task of candidates) {
-			if (items.length >= maxMessages) break;
+		for (const task of this.pending()) {
+			if (items.length >= MAX_DELIVERY_BATCH_MESSAGES) break;
+			if (this.held.has(task.id)) continue;
 			const message = taskCompletionMessage(task);
 			const size = messageContentBytes(message);
 			if (items.length > 0 && totalBytes + size > MAX_DELIVERY_BATCH_BYTES) break;
-			items.push({
-				id: task.id,
-				completion: this.completions.get(task.id)!,
-				message,
-				phase: "pending",
-			});
+			const completion = this.completions.get(task.id)!;
+			completion.claimed = true;
+			items.push({ id: task.id, completion, message, phase: "pending" });
 			totalBytes += size;
 		}
 		return items;
 	}
 
+	private failed(item: DeliveryItem, error?: unknown): void {
+		if (this.completions.has(item.id)) this.held.add(item.id);
+		const reason = error instanceof Error ? `: ${error.message}` : "";
+		this.warn(
+			"task_delivery",
+			`Background completion delivery failed for ${item.id}${reason}; it will retry on the next input.`,
+		);
+	}
+
+	/**
+	 * The batch the active run must inject before its next request, claiming one when none is
+	 * outstanding. Repeated calls return the same messages until they are persisted.
+	 */
+	steer(): CustomMessage[] {
+		if (!this.steered && this.isOpen(this.service) && this.options.canSteer?.()) {
+			const items = this.claimBatch();
+			if (items.length > 0) this.steered = items;
+		}
+		return this.steeredMessages;
+	}
+
+	/** The claimed batch the active run has not persisted yet. */
+	get steeredMessages(): CustomMessage[] {
+		return this.steered?.map((item) => item.message) ?? [];
+	}
+
+	/** Keep every undelivered completion for the next input, so an aborted run is not followed by a new turn. */
+	hold(): void {
+		for (const task of this.pending()) this.held.add(task.id);
+		this.changed();
+	}
+
 	private async drain(): Promise<void> {
 		const service = this.service;
 		if (this.delivery || !this.canDeliver(service)) return;
-		if (this.failures.size) {
-			const retained = new Set(service.list().map((task) => task.id));
-			for (const id of this.failures) if (!retained.has(id)) this.failures.delete(id);
-		}
-		const candidates = this.pending().filter((task) => !this.failures.has(task.id));
-		if (candidates.length === 0) return;
-		const items = this.selectBatch(candidates);
-		for (const item of items) item.completion.claimed = true;
-		// Exactly one completion batch may be in flight, whether queued for steering or running its
-		// own turn; there is no separate claim registry.
-		const delivery: Delivery = { items };
-		this.delivery = delivery;
-		const waitForPersistence = () =>
-			new Promise<void>((resolve, reject) => {
-				if (delivery.items.every((item) => item.phase === "persisted")) resolve();
-				else if (delivery.rejected) reject(delivery.rejected);
-				else delivery.queued = { resolve, reject };
-			});
+		const items = this.claimBatch();
+		if (items.length === 0) return;
+		this.delivery = items;
 		let deliveryError: unknown;
 		try {
-			if (this.options.deliverBatch) {
-				await this.options.deliverBatch(
-					items.map((item) => item.message),
-					waitForPersistence,
-				);
-			} else {
-				await this.options.deliver(items[0]!.message, waitForPersistence);
-			}
+			await this.options.deliver(items.map((item) => item.message));
 		} catch (error) {
 			deliveryError = error;
 		} finally {
-			for (const item of delivery.items) {
-				if (item.phase !== "persisted") {
-					item.completion.claimed = false;
-					if (service === this.service) this.failures.add(item.id);
-					const reason = deliveryError instanceof Error ? `: ${deliveryError.message}` : "";
-					this.warn(
-						"task_delivery",
-						`Background completion delivery failed for ${item.id}${reason}; it will retry on the next input.`,
-					);
-				}
-			}
 			this.delivery = undefined;
-			if (this.canDeliver(this.service) && this.pending().some((task) => !this.failures.has(task.id)))
-				this.schedule();
+			for (const item of items) {
+				if (item.phase === "persisted") continue;
+				item.completion.claimed = false;
+				this.failed(item, deliveryError);
+			}
+			if (this.canDeliver(this.service) && this.pending().some((task) => !this.held.has(task.id))) this.schedule();
 			this.changed();
 		}
 	}
 
-	/** Record dequeueing before message hooks can fail or rewrite the notification. */
+	/** Record emission before message hooks can fail or rewrite the notification. */
 	messageStarted(message: AgentMessage): void {
-		const item = this.delivery?.items.find((entry) => entry.message === message);
-		if (item && item.phase === "pending") item.phase = "started";
+		const item = this.inFlight().find((entry) => entry.message === message);
+		if (item?.phase === "pending") item.phase = "started";
 	}
 
-	/** A queued message that was never emitted remains claimed for the next run. */
+	/** Release a steered batch the run did not persist. Items it never emitted stay deliverable. */
 	agentEnded(): void {
-		const delivery = this.delivery;
-		if (delivery?.items.some((entry) => entry.phase === "started")) {
-			const error = new Error("the completion message was not persisted");
-			delivery.rejected ??= error;
-			delivery.queued?.reject(error);
+		const items = this.steered;
+		if (!items) return;
+		this.steered = undefined;
+		for (const item of items) {
+			if (item.phase === "persisted") continue;
+			item.completion.claimed = false;
+			if (item.phase === "started") this.failed(item, new Error("the completion message was not persisted"));
 		}
-	}
-
-	queueCleared(): void {
-		const delivery = this.delivery;
-		if (!delivery) return;
-		const error = new Error("the completion message was dequeued before delivery");
-		delivery.rejected ??= error;
-		delivery.queued?.reject(error);
+		this.changed();
 	}
 
 	/** Acknowledge only successful appends, using identity even when metadata was rewritten. */
 	messagePersisted(message: AgentMessage): void {
-		const delivery = this.delivery;
-		const item = delivery?.items.find((entry) => entry.message === message);
-		if (!delivery || !item || item.phase === "persisted") return;
+		const item = this.inFlight().find((entry) => entry.message === message);
+		if (!item || item.phase === "persisted") return;
 		item.phase = "persisted";
+		if (this.steered?.every((entry) => entry.phase === "persisted")) this.steered = undefined;
 		this.acknowledge(item.id);
-		if (delivery.items.every((entry) => entry.phase === "persisted")) {
-			delivery.queued?.resolve();
-		}
 	}
 
 	dispose(): void {
 		this.disposed = true;
 		for (const completion of this.completions.values()) completion.release();
 		this.completions.clear();
-		this.failures.clear();
-		this.delivery?.queued?.reject(new Error("the session was disposed"));
+		this.held.clear();
+		this.steered = undefined;
 		if (this.timer) clearTimeout(this.timer);
 		this.timer = undefined;
 		this.changed();

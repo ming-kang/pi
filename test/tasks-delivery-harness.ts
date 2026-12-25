@@ -9,8 +9,8 @@ import type { TaskRuntimeOptions, TaskSnapshot } from "../src/core/tasks/types.t
 interface DeliveryHarnessOptions extends TaskRuntimeOptions {
 	/** Whether the host can start a delivery now. Defaults to never, so completions stay pending. */
 	canDeliver?: () => boolean;
-	/** The host's delivery action. Defaults to persisting the message at once. */
-	deliver?: (message: CustomMessage, waitForPersistence: () => Promise<void>) => Promise<void>;
+	/** The host's delivery action. Defaults to persisting the messages at once. */
+	deliver?: (messages: CustomMessage[]) => Promise<void>;
 }
 
 /**
@@ -27,10 +27,12 @@ export function createDeliveryHarness(options: DeliveryHarnessOptions = {}) {
 		canDeliver: canDeliver ?? (() => false),
 		deliver:
 			deliver ??
-			(async (message) => {
-				delivered.push(message);
-				delivery.messageStarted(message);
-				delivery.messagePersisted(message);
+			(async (messages) => {
+				for (const message of messages) {
+					delivered.push(message);
+					delivery.messageStarted(message);
+					delivery.messagePersisted(message);
+				}
 			}),
 		warn: (_event, message) => warnings.push(message),
 	});
