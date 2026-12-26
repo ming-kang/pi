@@ -7,10 +7,16 @@ This file records `@astralyn/pi` releases beginning with the first Fork-owned re
 ### Changed
 
 - Background task completions no longer follow `steeringMode`. During a run, all ready completions (agents, `bash`, `powershell` and extension tasks) reach the model together before its next request, up to 8 completions / 96 KiB per batch, and `steeringMode` only paces steering messages. Completions that were ready when a run was aborted wait for the next prompt. See [Tasks](docs/bundled/tasks.md).
+- Adopted upstream v1.12.0:
+  - After a Radius sign-in, `/login` explains what the Radius MCP server adds, and once you accept, says which `mcp.json` entry it added or updated.
+  - Expired sign-ins and sign-in errors of the Google AI Ultra plan say "Please sign in again" instead of naming `/login`.
 
 ### Fixed
 
 - Completions that settle during a run started by another background completion now join that run instead of waiting for it to end.
+- Adopted upstream v1.12.0 fixes:
+  - A `bash` or `powershell` timeout, and the run time it reports for a shell that had already exited, count from when the shell starts instead of after the setup that follows.
+  - Updated `semver` to `7.8.6`, which fixes a moderate ReDoS in version range parsing ([GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)).
 
 ## [1.11.0] - 2026-12-23
 
