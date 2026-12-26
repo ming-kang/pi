@@ -4,6 +4,8 @@ This file records `@astralyn/pi` releases beginning with the first Fork-owned re
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-26
+
 ### Changed
 
 - Background task completions no longer follow `steeringMode`. During a run, all ready completions (agents, `bash`, `powershell` and extension tasks) reach the model together before its next request, up to 8 completions / 96 KiB per batch, and `steeringMode` only paces steering messages. Completions that were ready when a run was aborted wait for the next prompt. See [Tasks](docs/bundled/tasks.md).
